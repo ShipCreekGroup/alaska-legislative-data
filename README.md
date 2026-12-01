@@ -15,6 +15,22 @@ The easiest way to analyze this data is tell your favorite ai agent _that has co
 > Find me recent contentious votes on affordability and cost of living and breakdown on how
 > legislators votes.
 
+### MCP server
+
+AI apps that can't run code (eg the claude.ai and ChatGPT chat apps) can query the data through our
+public [MCP](https://modelcontextprotocol.io) server instead. No login needed:
+
+```
+https://alaska-legislature-mcp.nickcrews.workers.dev/mcp
+```
+
+- **claude.ai:** Settings → Connectors → Add custom connector, and paste the address.
+- **Claude Code:** `claude mcp add --transport http alaska-legislature https://alaska-legislature-mcp.nickcrews.workers.dev/mcp`
+
+It has one tool, `run_sql`, which runs a read-only SQLite query over the same tables (with their
+history) and returns up to 500 rows. Its description explains the tables and common mistakes. It
+allows 60 queries per minute per IP address; for bulk analysis, download the data instead.
+
 ## License and other Services
 
 While SCG provides this data as a courtesy to the community (MIT license), we also have some paid services
@@ -126,6 +142,7 @@ npx akleg get bills --session 34 --query 'bills;bill=HB 16,sponsors'
 npx akleg text 34 "HB 16" A
 npx akleg fetch --store raw-store --legislatures 34     # download into a local raw store
 npx akleg build --store raw-store --out export          # build the tables and their history
+npx akleg d1-sql --dir export d1.sql                    # SQL that loads the tables into Cloudflare D1
 ```
 
 ### How the data is built
@@ -167,11 +184,44 @@ as a slug + their first legislature, eg `per_robyn-burke-34th`; it never changes
 their name does. `members.csv` has no `MemberId` column: it's built from `LegislatureNumber`,
 `MemberChamber` and `PersonId`.
 
+### MCP server (maintaining)
+
+[`mcp/`](./mcp) is a Cloudflare Worker that serves the MCP server above from a copy of the tables in
+[Cloudflare D1](https://developers.cloudflare.com/d1/). Each night, after the release,
+`akleg d1-sql` turns the history CSVs into SQL that drops and recreates every table, and
+`wrangler d1 execute --remote --file` loads it. Queries that run during the load may see incomplete
+data. [`scripts/d1-check.ts`](./scripts/d1-check.ts) then checks D1's row counts against the CSVs, and
+[`scripts/mcp-live-check.ts`](./scripts/mcp-live-check.ts) queries the live server.
+
+- The table definitions live in [`src/build/d1-schema.ts`](./src/build/d1-schema.ts). The tool's
+  description ([`mcp/src/description.ts`](./mcp/src/description.ts)) is built from them, and the
+  tests run every example query in it.
+- Statements are kept under D1's 100 KB limit: rows are batched, and long bill text is inserted empty,
+  then appended in pieces.
+- D1 has no read-only mode, so [`mcp/src/guard.ts`](./mcp/src/guard.ts) accepts only one `SELECT`,
+  `WITH` or `VALUES` statement, and the query runs as a subquery
+  (`SELECT * FROM (<query>) LIMIT 501`). The nightly load would undo anything that got through.
+- The database is about 850 MB, over D1's 500 MB free limit, so it needs the Workers Paid plan.
+- [`.github/workflows/mcp.yml`](./.github/workflows/mcp.yml) deploys the Worker when `mcp/` changes on
+  `main`.
+
+One-time setup:
+
+1. `pnpm exec wrangler d1 create alaska-legislature`, and put the database ID in
+   [`mcp/wrangler.toml`](./mcp/wrangler.toml).
+2. Add a `CLOUDFLARE_API_TOKEN` Actions secret: a Cloudflare API token with **D1: Edit** and
+   **Workers Scripts: Edit** permissions on the account.
+3. Run the "Fetch, Build and Publish" workflow to load the data, then the "Deploy MCP server" workflow.
+
+To move the server to a permanent domain, add a custom-domain route in `mcp/wrangler.toml`, update the
+address in this README, and set an `MCP_URL` Actions variable to the new `/mcp` address (the checks use
+it).
+
 ### Nightly job
 
 [`.github/workflows/scrape.yml`](./.github/workflows/scrape.yml) runs `akleg fetch`, `akleg build`,
 the DuckDB script and `akleg publish`, then publishes the export as the only GitHub release (older
-releases are deleted). A separate job runs the contract tests against the live API.
+releases are deleted), and loads the tables into D1 for the MCP server. A separate job runs the contract tests against the live API.
 
 Running the workflow by hand takes two inputs:
 

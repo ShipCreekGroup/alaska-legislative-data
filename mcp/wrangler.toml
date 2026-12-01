@@ -1,0 +1,22 @@
+# The Alaska Legislature MCP server. See README.md ("MCP server").
+name = "alaska-legislature-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Served at https://alaska-legislature-mcp.nickcrews.workers.dev/mcp.
+# To move to a permanent domain, add a route here, eg
+#   routes = [{ pattern = "mcp.example.com", custom_domain = true }]
+# and update the address in README.md and the MCP_URL Actions variable.
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "alaska-legislature"
+# From `wrangler d1 create alaska-legislature` (see README.md).
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
