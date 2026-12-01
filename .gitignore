@@ -4,4 +4,5 @@ dist/
 export/
 raw-store/
 .akleg-cache/
+d1.sql
 .wrangler/

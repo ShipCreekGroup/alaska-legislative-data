@@ -1,5 +1,5 @@
-// Runs one checked query and shapes the result for an AI client: at most
-// MAX_ROWS rows and about MAX_BYTES of JSON.
+// Runs one checked query against D1 and shapes the result for an AI client:
+// at most MAX_ROWS rows and about MAX_BYTES of JSON.
 import { checkSql } from './guard.ts';
 
 export const MAX_ROWS = 500;
@@ -9,9 +9,14 @@ const MAX_CELL_CHARS = 100_000;
 
 export type Param = string | number | boolean | null;
 
-/** A connection that runs one query. MotherDuck in production (motherduck.ts); local DuckDB in tests. */
-export interface SqlClient {
-  query(sql: string, params: Param[]): Promise<{ columns: string[]; rows: unknown[][] }>;
+/** The parts of a D1 binding this uses (D1Database in @cloudflare/workers-types). */
+export interface D1Like {
+  prepare(sql: string): D1StatementLike;
+}
+export interface D1StatementLike {
+  bind(...values: unknown[]): D1StatementLike;
+  raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
 }
 
 export interface QueryResult {
@@ -26,18 +31,22 @@ export interface QueryResult {
 
 export type QueryOutcome = { ok: true; result: QueryResult } | { ok: false; error: string };
 
-export async function runQuery(client: SqlClient, sql: string, params: Param[] = []): Promise<QueryOutcome> {
+export async function runQuery(db: D1Like, sql: string, params: Param[] = []): Promise<QueryOutcome> {
   const checked = checkSql(sql);
   if (!checked.ok) return checked;
   // The newline keeps a trailing -- comment from swallowing the closing parenthesis.
-  const inner = `(\n${checked.sql}\n)`;
-  let columns: string[];
-  let rows: unknown[][];
+  const wrapped = `SELECT * FROM (\n${checked.sql}\n) LIMIT ${MAX_ROWS + 1}`;
+  let raw: unknown[][];
   try {
-    ({ columns, rows } = await client.query(`SELECT * FROM ${inner} LIMIT ${MAX_ROWS + 1}`, params));
+    raw = await db
+      .prepare(wrapped)
+      .bind(...params)
+      .raw({ columnNames: true });
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: cleanError(e) };
   }
+  const columns = (raw[0] ?? []) as string[];
+  let rows = raw.slice(1);
   const notes: string[] = [];
   let truncated = false;
   let totalRows: number | undefined;
@@ -46,8 +55,11 @@ export async function runQuery(client: SqlClient, sql: string, params: Param[] =
     rows = rows.slice(0, MAX_ROWS);
     truncated = true;
     try {
-      const counted = await client.query(`SELECT count(*) AS n FROM ${inner}`, params);
-      totalRows = Number(counted.rows[0]?.[0]);
+      const counted = await db
+        .prepare(`SELECT count(*) AS n FROM (\n${checked.sql}\n)`)
+        .bind(...params)
+        .first<{ n: number }>();
+      totalRows = counted?.n;
     } catch {
       // The count is a nicety; the rows are what matter.
     }
@@ -62,17 +74,16 @@ export async function runQuery(client: SqlClient, sql: string, params: Param[] =
       continue;
     }
     if (i === 0) {
-      rows = [
-        rows[0]!.map((v) =>
-          typeof v === 'string' && v.length > MAX_CELL_CHARS ? v.slice(0, MAX_CELL_CHARS) + ' …[cut]' : v,
-        ),
-      ];
+      rows[0] = rows[0]!.map((v) =>
+        typeof v === 'string' && v.length > MAX_CELL_CHARS ? v.slice(0, MAX_CELL_CHARS) + ' …[cut]' : v,
+      );
       notes.push(`Long text was cut to ${MAX_CELL_CHARS} characters. Use substr() to read the rest in pieces.`);
+      rows = rows.slice(0, 1);
     } else {
-      notes.push(`Only ${i} rows fit in the 1 MB response limit. Select fewer columns, or use substr() on long text.`);
-      totalRows ??= truncated ? undefined : rows.length;
       rows = rows.slice(0, i);
+      notes.push(`Only ${i} rows fit in the 1 MB response limit. Select fewer columns, or use substr() on long text.`);
     }
+    totalRows ??= truncated ? undefined : raw.length - 1;
     truncated = true;
     break;
   }
@@ -81,4 +92,10 @@ export async function runQuery(client: SqlClient, sql: string, params: Param[] =
   if (totalRows !== undefined) result.totalRows = totalRows;
   if (notes.length) result.note = notes.join(' ');
   return { ok: true, result };
+}
+
+function cleanError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  // D1 errors read like "D1_ERROR: no such column: x: SQLITE_ERROR".
+  return msg.replace(/^D1_ERROR:\s*/, '').replace(/:\s*SQLITE_[A-Z_]+$/, '');
 }

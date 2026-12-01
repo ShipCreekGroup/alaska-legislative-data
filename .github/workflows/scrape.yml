@@ -80,7 +80,7 @@ jobs:
 
       - name: Build ak_leg.duckdb and Parquet files
         run: |
-          curl -sSL -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.5.4/duckdb_cli-linux-amd64.zip
+          curl -sSL -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.4.2/duckdb_cli-linux-amd64.zip
           unzip -q duckdb.zip -d "$RUNNER_TEMP"
           cd export && "$RUNNER_TEMP/duckdb" ak_leg.duckdb < ../scripts/build-duckdb.sql
           "$RUNNER_TEMP/duckdb" ak_leg.duckdb -c "SELECT 'bills' AS t, count(*) FROM bills UNION ALL SELECT 'votes', count(*) FROM votes UNION ALL SELECT 'choices', count(*) FROM choices UNION ALL SELECT 'billVersions', count(*) FROM billVersions"
@@ -91,11 +91,18 @@ jobs:
       - name: Publish as the only GitHub release
         run: scripts/release.sh export
 
-      # The MCP server (mcp/) answers queries from a copy of ak_leg.duckdb in MotherDuck.
-      - name: Upload the database to MotherDuck for the MCP server
+      # The MCP server (mcp/) reads a copy of the tables in Cloudflare D1.
+      - name: Load the tables into D1 for the MCP server
         env:
-          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: cd export && "$RUNNER_TEMP/duckdb" -bail < ../scripts/motherduck-upload.sql
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node src/cli.ts d1-sql --dir export d1.sql
+          pnpm exec wrangler d1 execute alaska-legislature --remote --yes --file d1.sql --config mcp/wrangler.toml
+
+      - name: Check the D1 row counts match the CSVs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/d1-check.ts export
 
       - name: Check the live MCP server
         run: node scripts/mcp-live-check.ts "${{ vars.MCP_URL || 'https://alaska-legislature-mcp.nickcrews.workers.dev/mcp' }}"

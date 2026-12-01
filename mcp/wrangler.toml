@@ -2,7 +2,6 @@
 name = "alaska-legislature-mcp"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
-# pg needs node:net, which nodejs_compat provides.
 compatibility_flags = ["nodejs_compat"]
 
 # Served at https://alaska-legislature-mcp.nickcrews.workers.dev/mcp.
@@ -11,10 +10,11 @@ compatibility_flags = ["nodejs_compat"]
 # and update the address in README.md and the MCP_URL Actions variable.
 workers_dev = true
 
-# The token is a secret: `wrangler secret put MOTHERDUCK_TOKEN --config mcp/wrangler.toml`.
-[vars]
-MOTHERDUCK_HOST = "pg.us-east-1-aws.motherduck.com"
-MOTHERDUCK_DB = "alaska_legislature"
+[[d1_databases]]
+binding = "DB"
+database_name = "alaska-legislature"
+# From `wrangler d1 create alaska-legislature` (see README.md).
+database_id = "00000000-0000-0000-0000-000000000000"
 
 [[ratelimits]]
 name = "RATE_LIMITER"

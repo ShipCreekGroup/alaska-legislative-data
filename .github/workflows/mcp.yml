@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'mcp/**'
+      - 'src/build/d1-schema.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/mcp.yml'
