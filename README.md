@@ -151,12 +151,23 @@ version was no longer current; empty for current rows). A row the API stops retu
 `ValidTo`. Only legislatures fetched on a date are compared, so old legislatures aren't closed just
 because they weren't downloaded again. History starts on the first fetch.
 
+It also writes two tables about the build itself, without history:
+
+- `fetches.csv`: one row per legislature in the raw store. `FetchDate` is the latest fetch date (on
+  or before the build's snapshot) with requests about that legislature, and `FetchedAt` is the ISO
+  timestamp of its last response that day. The nightly job re-requests only some legislatures, so
+  this says when each one's data was last checked against akleg.gov.
+- `build.csv`: one row. `BuiltAt` is when the build ran, `SnapshotDate` the fetch date the tables are
+  as of, and `Commit` the git commit of the code (`GITHUB_SHA`, else `git rev-parse HEAD`, else
+  empty).
+
 Because everything is rebuilt from the roots, fixing a cleaning bug fixes every past version too,
 and a new column is filled into existing versions instead of creating new ones. Edits to the curated
 CSVs also apply to every date.
 
 [`scripts/build-duckdb.sql`](./scripts/build-duckdb.sql) packs the CSVs into `ak_leg.duckdb`, where
-each `X_history` is a table and `X` is a view of its current rows, and writes Parquet copies.
+each `X_history` is a table and `X` is a view of its current rows, plus the `fetches` and `build`
+tables, and writes Parquet copies of all of them.
 `akleg publish` copies the results to `published/<YYYY-MM-DD>/` and `published/latest/` on R2,
 keeping the last 30 days.
 

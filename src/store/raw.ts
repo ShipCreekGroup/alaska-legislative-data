@@ -213,6 +213,23 @@ export class RawIndex {
     );
   }
 
+  /**
+   * When each legislature was last fetched, as of a date: the newest fetch
+   * date on or before `asOf` with requests about it, and the time of the last
+   * response that day. A legislature skipped by a run (eg a closed one whose
+   * stored responses were reused) keeps the date it was last fetched.
+   */
+  lastFetches(asOf?: string): Array<{ legislature: number; date: string; time: string }> {
+    const out = new Map<number, { legislature: number; date: string; time: string }>();
+    for (const e of this.entries) {
+      if (e.legislature === null || (asOf !== undefined && e.date > asOf)) continue;
+      const prev = out.get(e.legislature);
+      if (!prev || e.date > prev.date || (e.date === prev.date && e.time > prev.time))
+        out.set(e.legislature, { legislature: e.legislature, date: e.date, time: e.time });
+    }
+    return [...out.values()].sort((a, b) => a.legislature - b.legislature);
+  }
+
   /** URLs of bill text fetched successfully. */
   textUrls(): Set<string> {
     return new Set(this.entries.filter((e) => isTextUrl(e.url) && e.status === 200).map((e) => e.url));

@@ -25,7 +25,7 @@ SQL
 
 ## Schema
 
-Six tables. Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts as of July 2026.
+Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts as of July 2026.
 
 Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as a two-digit ordinal (`34th`, `09th`, `21st`), then zero-padded numbers, so IDs sort correctly as text.
 
@@ -70,6 +70,16 @@ SELECT * FROM bills_history
 WHERE BillId = 'bil_34th_HB0016'
   AND ValidFrom <= DATE '2026-12-01' AND (ValidTo IS NULL OR ValidTo > DATE '2026-12-01');
 ```
+
+### Fetch and build metadata
+
+**fetches** — one row per legislature: when its data was last checked against akleg.gov.
+`Legislature` · `FetchedAt` (timestamp of the last response that run) · `FetchDate` (the nightly
+run's date). The nightly job only re-requests the current legislature and the latest with data, so
+older legislatures have older dates.
+
+**build** — one row: `BuiltAt` (timestamp) · `SnapshotDate` (the fetch date the tables are as of) ·
+`Commit` (git commit of the build code, nullable).
 
 ### Join graph
 
