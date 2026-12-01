@@ -1,4 +1,4 @@
-import { HeadContent, Outlet, Scripts, createRootRoute, useRouter } from '@tanstack/solid-router';
+import { HeadContent, Outlet, Scripts, createRootRoute, useMatches, useRouter } from '@tanstack/solid-router';
 import { HydrationScript } from 'solid-js/web';
 import { Show, Suspense, onCleanup, onMount, type JSX } from 'solid-js';
 import appCss from '~/styles.css?url';
@@ -54,8 +54,46 @@ function RootComponent() {
   return <Outlet />;
 }
 
+/**
+ * The legislatures a page shows, read from its loader data: records and lists have `legislature`,
+ * the home page a `summary`, a legislature's page `number` and `counts`, and a person `terms`.
+ */
+function pageLegislatures(data: unknown): number[] {
+  if (!data || typeof data !== 'object') return [];
+  const d = data as Record<string, unknown>;
+  if (typeof d.legislature === 'number') return [d.legislature];
+  if (d.summary && typeof d.summary === 'object') return [(d.summary as { number: number }).number];
+  if (typeof d.number === 'number' && 'counts' in d) return [d.number];
+  if (Array.isArray(d.terms)) return (d.terms as { legislature: number }[]).map((t) => t.legislature);
+  return [];
+}
+
+/**
+ * A legislature is in session, or still finishing its bills, if anything happened in the 30 days
+ * before it was last checked. Bill status changes go on for months after the last floor vote, as
+ * the governor signs or vetoes bills. Counting back from the last check rather than from today
+ * keeps a session active when the nightly update has stopped.
+ */
+function isActive(lastActivity: string | null, checked: string): boolean {
+  if (!lastActivity) return false;
+  return new Date(checked).getTime() - new Date(lastActivity + 'T00:00:00Z').getTime() <= 30 * 24 * 60 * 60 * 1000;
+}
+
 function RootDocument(props: { children: JSX.Element }) {
   const meta = Route.useLoaderData();
+  const matches = useMatches();
+  /**
+   * When the current legislature was last checked, on pages that show it, while it is active. Older
+   * legislatures' records no longer change, and between sessions neither do the current one's, so
+   * a missed nightly update can only leave a page out of date during a session.
+   */
+  const currentChecked = () => {
+    const m = meta();
+    const current = m?.legislatures[0];
+    if (!current || !pageLegislatures(matches().at(-1)?.loaderData).includes(current.number)) return undefined;
+    const checked = current.checked ?? m.fetched;
+    return isActive(current.lastActivity, checked) ? checked : undefined;
+  };
   return (
     <html lang="en">
       <head>
@@ -67,7 +105,7 @@ function RootDocument(props: { children: JSX.Element }) {
           Skip to content
         </a>
         <SiteHeader />
-        <Show when={meta()}>{(m) => <StaleNotice meta={m()} />}</Show>
+        <Show when={currentChecked()}>{(checked) => <StaleNotice checked={checked()} />}</Show>
         <div id="content">
           <Suspense>{props.children}</Suspense>
         </div>

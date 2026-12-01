@@ -33,8 +33,18 @@ export interface Meta {
   choices: number;
   people: number;
   versions: number;
-  /** `checked` is when that legislature was last checked against akleg.gov. */
-  legislatures: { number: number; bills: number; votes: number; members: number; checked: string | null }[];
+  /**
+   * `checked` is when that legislature was last checked against akleg.gov, and `lastActivity` the
+   * latest floor vote, new bill version or bill status change.
+   */
+  legislatures: {
+    number: number;
+    bills: number;
+    votes: number;
+    members: number;
+    checked: string | null;
+    lastActivity: string | null;
+  }[];
 }
 
 export interface VoteRow extends Tally {

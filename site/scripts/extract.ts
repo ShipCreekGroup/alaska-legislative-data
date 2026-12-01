@@ -295,8 +295,13 @@ const meta = await rows(`
     trackedSince: (SELECT min(f) FROM ch_leg),
     bills: (SELECT count(*) FROM bills), votes: (SELECT count(*) FROM votes), choices: (SELECT count(*) FROM choices),
     people: (SELECT count(*) FROM people), versions: (SELECT count(*) FROM billVersions),
-    legislatures: (SELECT list({number: n, bills: nb, votes: nv, members: nm, checked: ck.checked} ORDER BY n DESC) FROM (
+    legislatures: (SELECT list({number: n, bills: nb, votes: nv, members: nm, checked: ck.checked, lastActivity: la} ORDER BY n DESC) FROM (
       SELECT l.n, (SELECT count(*) FROM bills WHERE LegislatureNumber = l.n) nb,
+        -- Latest activity; a few source dates are typos years in the future (SB 261 version A, 33rd).
+        greatest((SELECT max(VoteDate) FROM votes WHERE LegislatureNumber = l.n AND VoteDate <= current_date),
+          (SELECT max(BillStatusDate) FROM bills WHERE LegislatureNumber = l.n AND BillStatusDate <= current_date),
+          (SELECT max(bv.BillVersionIntroDate) FROM billVersions bv JOIN bills b USING (BillId)
+            WHERE b.LegislatureNumber = l.n AND bv.BillVersionIntroDate <= current_date)) la,
         (SELECT count(*) FROM votes WHERE LegislatureNumber = l.n) nv,
         (SELECT count(*) FROM members WHERE LegislatureNumber = l.n) nm
       FROM (SELECT DISTINCT LegislatureNumber n FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills) l)

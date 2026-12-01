@@ -17,23 +17,24 @@ export function DataFreshness(props: { meta: Meta }) {
 }
 
 /**
- * Shown when the data is more than two days old. Rendered pages are cached until the next data
- * update, so the age is worked out in the browser, after the page loads.
+ * Shown when `checked`, the time the current legislature was last checked against akleg.gov, is
+ * more than two days ago. Rendered pages are cached until the next data update, so the age is
+ * worked out in the browser, after the page loads.
  */
-export function StaleNotice(props: { meta: Meta }) {
+export function StaleNotice(props: { checked: string }) {
   const [now, setNow] = createSignal<number>();
   onMount(() => setNow(Date.now()));
   const days = () => {
     const n = now();
     if (n === undefined) return 0;
-    const age = n - new Date(props.meta.fetched).getTime();
+    const age = n - new Date(props.checked).getTime();
     return age > STALE_AFTER_MS ? Math.floor(age / (24 * 60 * 60 * 1000)) : 0;
   };
   return (
     <Show when={days()}>
       <div role="status" class="border-b border-gold/40 bg-gold/15 px-4 py-2 text-center text-sm">
-        This data was last checked against akleg.gov {days()} days ago, on {akDateTime(props.meta.fetched)}. The nightly
-        update may have failed.
+        This page's data was last checked against akleg.gov {days()} days ago, on {akDateTime(props.checked)}. The
+        nightly update may have failed.
       </div>
     </Show>
   );
