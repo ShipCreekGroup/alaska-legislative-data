@@ -138,6 +138,7 @@ SQLITE, NOT DUCKDB (SKILL.md's examples are DuckDB)
 - No arrays: BillSubjects is JSON text. Filter with ${SUBJECTS_TABLE}, or json_each(BillSubjects).
 - count(*) FILTER (WHERE ...) works. Use char(10) for a newline. Dates are text and compare as text.
 - Bind values with ? and the params argument.
+- One statement, with no semicolons except at the end (use char(59) to match one in text) and no /* */ comments.
 
 EXAMPLES
 ${EXAMPLES.map((e) => `-- ${e.title}\n${e.sql};`).join('\n\n')}`;

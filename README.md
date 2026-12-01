@@ -198,9 +198,11 @@ data. [`scripts/d1-check.ts`](./scripts/d1-check.ts) then checks D1's row counts
   tests run every example query in it.
 - Statements are kept under D1's 100 KB limit: rows are batched, and long bill text is inserted empty,
   then appended in pieces.
-- D1 has no read-only mode, so [`mcp/src/guard.ts`](./mcp/src/guard.ts) accepts only one `SELECT`,
-  `WITH` or `VALUES` statement, and the query runs as a subquery
-  (`SELECT * FROM (<query>) LIMIT 501`). The nightly load would undo anything that got through.
+- D1 has no read-only mode, and it runs every statement in a query, not just the first. So
+  [`mcp/src/guard.ts`](./mcp/src/guard.ts) doesn't parse SQL: it refuses any query containing `;`
+  (except at the end), `/*` or control characters, and the query runs as a subquery
+  (`SELECT * FROM (<query>) LIMIT 501`), where SQLite's grammar only allows a `SELECT`. The nightly
+  load would undo anything that got through.
 - The database is about 850 MB, over D1's 500 MB free limit, so it needs the Workers Paid plan.
 - [`.github/workflows/mcp.yml`](./.github/workflows/mcp.yml) deploys the Worker when `mcp/` changes on
   `main`.

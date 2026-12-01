@@ -97,5 +97,7 @@ export async function runQuery(db: D1Like, sql: string, params: Param[] = []): P
 function cleanError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   // D1 errors read like "D1_ERROR: no such column: x: SQLITE_ERROR".
-  return msg.replace(/^D1_ERROR:\s*/, '').replace(/:\s*SQLITE_[A-Z_]+$/, '');
+  const clean = msg.replace(/^D1_ERROR:\s*/, '').replace(/:\s*SQLITE_[A-Z_]+$/, '');
+  // A write inside the subquery wrapper fails as a syntax error.
+  return /syntax error/.test(clean) ? `${clean}. Only one read-only SELECT query is allowed.` : clean;
 }
