@@ -25,7 +25,10 @@ export async function sitemapIndex(): Promise<Response> {
   }
   return xml(
     `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${names
-      .map((n) => `<sitemap><loc>${SITE_URL}/sitemaps/${n}.xml</loc><lastmod>${meta.changed ?? meta.trackedSince ?? meta.fetched.slice(0, 10)}</lastmod></sitemap>`)
+      .map(
+        (n) =>
+          `<sitemap><loc>${SITE_URL}/sitemaps/${n}.xml</loc><lastmod>${meta.changed ?? meta.trackedSince ?? meta.fetched.slice(0, 10)}</lastmod></sitemap>`,
+      )
       .join('\n')}\n</sitemapindex>`,
   );
 }

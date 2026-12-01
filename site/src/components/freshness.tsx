@@ -32,8 +32,8 @@ export function StaleNotice(props: { meta: Meta }) {
   return (
     <Show when={days()}>
       <div role="status" class="border-b border-gold/40 bg-gold/15 px-4 py-2 text-center text-sm">
-        This data was last checked against akleg.gov {days()} days ago, on {akDateTime(props.meta.fetched)}. The
-        nightly update may have failed.
+        This data was last checked against akleg.gov {days()} days ago, on {akDateTime(props.meta.fetched)}. The nightly
+        update may have failed.
       </div>
     </Show>
   );

@@ -113,9 +113,7 @@ export function BillsTable(props: { bills: BillRow[]; legislature: number }) {
             hasSubjects()
               ? `<td class="hidden text-xs sm:table-cell">${subjectLinks(b.subjects, props.legislature, 3)}</td>`
               : ''
-          }<td class="nw">${
-            b.statusDate ? date(b.statusDate, 'short') : ''
-          }</td></tr>`,
+          }<td class="nw">${b.statusDate ? date(b.statusDate, 'short') : ''}</td></tr>`,
       )
       .join('');
   return (

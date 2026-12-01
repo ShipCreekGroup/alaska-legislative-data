@@ -76,7 +76,10 @@ export const fetchBills = createServerFn({ method: 'GET' })
 
 /** Subjects sharing a word with an unknown subject name, most common first. */
 function similarSubjects(name: string, subjects: { name: string; count: number }[]): string[] {
-  const words = name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+  const words = name
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3);
   return subjects
     .filter((s) => words.some((w) => s.name.toLowerCase().includes(w)))
     .slice(0, 6)
