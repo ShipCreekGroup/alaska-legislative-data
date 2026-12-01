@@ -90,3 +90,19 @@ jobs:
 
       - name: Publish as the only GitHub release
         run: scripts/release.sh export
+
+      # The MCP server (mcp/) reads a copy of the tables in Cloudflare D1.
+      - name: Load the tables into D1 for the MCP server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node src/cli.ts d1-sql --dir export d1.sql
+          pnpm exec wrangler d1 execute alaska-legislature --remote --yes --file d1.sql --config mcp/wrangler.toml
+
+      - name: Check the D1 row counts match the CSVs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/d1-check.ts export
+
+      - name: Check the live MCP server
+        run: node scripts/mcp-live-check.ts "${{ vars.MCP_URL || 'https://alaska-legislature-mcp.nickcrews.workers.dev/mcp' }}"
