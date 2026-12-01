@@ -1,6 +1,8 @@
-// The run_sql tool's description. It is the server's documentation: an AI
-// client reads it before writing its first query. Adapted from SKILL.md, for
-// SQLite instead of DuckDB. test/mcp-worker.test.ts runs every example.
+// What the AI client reads. Clients load every tool description into context
+// in every conversation, so run_sql's is short, and the full guide (schema, IDs,
+// gotchas, examples) comes from the describe_database tool, read once before
+// the first query. Adapted from SKILL.md, for SQLite instead of DuckDB.
+// test/mcp-worker.test.ts runs every example and checks every column is listed.
 import { D1_TABLES, FTS_TABLE, SUBJECTS_TABLE, viewName, type D1Type } from '../../src/build/d1-schema.ts';
 import { MAX_ROWS } from './query.ts';
 
@@ -95,7 +97,7 @@ function tables(): string {
   }).join('\n');
 }
 
-export const TOOL_DESCRIPTION = `Run one read-only SQLite query on the Alaska State Legislature database: bills, bill text, roll-call votes, each legislator's choice on each vote, legislators and their terms. Covers legislatures 12-34 (about 1981-2026; 34 is 2025-2026). Vote records are richest from the 19th legislature on. Refreshed nightly from the Legislature's BASIS API.
+export const DATABASE_GUIDE = `How to query the Alaska State Legislature database with run_sql: bills, bill text, roll-call votes, each legislator's choice on each vote, legislators and their terms. Covers legislatures 12-34 (about 1981-2026; 34 is 2025-2026). Vote records are richest from the 19th legislature on. Refreshed nightly from the Legislature's BASIS API.
 
 Returns JSON: {columns, rows, rowCount, truncated, totalRows?, note?}. At most ${MAX_ROWS} rows and about 1 MB, so aggregate in SQL rather than pulling raw rows. For whole-table analysis, download the bulk files from https://github.com/ShipCreekGroup/alaska-legislative-data/releases instead.
 
@@ -142,3 +144,14 @@ SQLITE, NOT DUCKDB (SKILL.md's examples are DuckDB)
 
 EXAMPLES
 ${EXAMPLES.map((e) => `-- ${e.title}\n${e.sql};`).join('\n\n')}`;
+
+export const RUN_SQL_DESCRIPTION = `Run one read-only SQLite query on the Alaska State Legislature database (legislatures 12-34, about 1981-2026): bills, bill text, roll-call votes, how each legislator voted, legislators and their terms.
+
+Call describe_database once before your first query: it lists every column, the ID formats, the joins, the mistakes to avoid and example queries.
+
+Tables: bills, billVersions (bill text), votes (roll calls), choices (one row per legislator per vote), members (a person's seat in one legislature), people, ${SUBJECTS_TABLE}, ${FTS_TABLE} (full-text search), and an X_history table for each of the first six.
+
+Rules: identify people by PersonId, never by name. Party and district are per legislature, on members. One statement, no semicolons. Returns JSON with up to ${MAX_ROWS} rows.`;
+
+export const DESCRIBE_DESCRIPTION =
+  'The guide to the Alaska Legislature database: every table and column, ID formats, joins, common mistakes and example queries. Read it once before your first run_sql query.';

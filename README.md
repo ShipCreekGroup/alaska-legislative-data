@@ -27,8 +27,9 @@ https://alaska-legislature-mcp.nickcrews.workers.dev/mcp
 - **claude.ai:** Settings → Connectors → Add custom connector, and paste the address.
 - **Claude Code:** `claude mcp add --transport http alaska-legislature https://alaska-legislature-mcp.nickcrews.workers.dev/mcp`
 
-It has one tool, `run_sql`, which runs a read-only SQLite query over the same tables (with their
-history) and returns up to 500 rows. Its description explains the tables and common mistakes. It
+It has two tools: `describe_database`, a guide to the tables, IDs and common mistakes, and `run_sql`,
+which runs a read-only SQLite query over the same tables (with their history) and returns up to 500
+rows. It
 allows 60 queries per minute per IP address; for bulk analysis, download the data instead.
 
 ## License and other Services
@@ -193,9 +194,10 @@ their name does. `members.csv` has no `MemberId` column: it's built from `Legisl
 data. [`scripts/d1-check.ts`](./scripts/d1-check.ts) then checks D1's row counts against the CSVs, and
 [`scripts/mcp-live-check.ts`](./scripts/mcp-live-check.ts) queries the live server.
 
-- The table definitions live in [`src/build/d1-schema.ts`](./src/build/d1-schema.ts). The tool's
-  description ([`mcp/src/description.ts`](./mcp/src/description.ts)) is built from them, and the
-  tests run every example query in it.
+- The table definitions live in [`src/build/d1-schema.ts`](./src/build/d1-schema.ts). The guide that
+  `describe_database` returns ([`mcp/src/description.ts`](./mcp/src/description.ts)) is built from
+  them, and the tests check it names every column and run every example query in it. `run_sql`'s own
+  description stays short, because clients load every tool description into every conversation.
 - Statements are kept under D1's 100 KB limit: rows are batched, and long bill text is inserted empty,
   then appended in pieces.
 - D1 has no read-only mode, and it runs every statement in a query, not just the first. So

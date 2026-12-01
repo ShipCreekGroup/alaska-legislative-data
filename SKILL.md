@@ -9,7 +9,7 @@ A DuckDB database of the Alaska State Legislature: bills, roll-call votes, indiv
 
 ## Setup
 
-If you can't run code, use the MCP server instead (`https://alaska-legislature-mcp.nickcrews.workers.dev/mcp`, tool `run_sql`): the same tables in SQLite, with the schema and gotchas in the tool's description.
+If you can't run code, use the MCP server instead (`https://alaska-legislature-mcp.nickcrews.workers.dev/mcp`, tools `describe_database` and `run_sql`): the same tables in SQLite; `describe_database` gives the schema and gotchas.
 
 The database ships as a release asset, scraped daily by a cron job. Download and extract once per session:
 

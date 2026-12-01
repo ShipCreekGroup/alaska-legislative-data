@@ -1,7 +1,7 @@
-// The MCP server and its one tool, run_sql, plus the rate-limit check.
+// The MCP server and its tools, describe_database and run_sql, plus the rate-limit check.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { TOOL_DESCRIPTION } from './description.ts';
+import { DATABASE_GUIDE, DESCRIBE_DESCRIPTION, RUN_SQL_DESCRIPTION } from './description.ts';
 import { runQuery, type D1Like } from './query.ts';
 
 export interface Env {
@@ -17,14 +17,23 @@ export function createServer(env: Env): McpServer {
   const server = new McpServer(
     { name: 'alaska-legislature', version: '1.0.0' },
     {
-      instructions: `Data on the Alaska State Legislature (bills, bill text, roll-call votes, legislators), queried with SQL through the run_sql tool. Read run_sql's description before the first query: it has the schema, ID formats and the mistakes to avoid. Source and docs: ${REPO}`,
+      instructions: `Data on the Alaska State Legislature (bills, bill text, roll-call votes, legislators), queried with SQL through the run_sql tool. Call describe_database before the first query: it has the schema, ID formats and the mistakes to avoid. Source and docs: ${REPO}`,
     },
+  );
+  server.registerTool(
+    'describe_database',
+    {
+      title: 'Guide to the Alaska Legislature database',
+      description: DESCRIBE_DESCRIPTION,
+      annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    async () => ({ content: [{ type: 'text', text: DATABASE_GUIDE }] }),
   );
   server.registerTool(
     'run_sql',
     {
       title: 'Query the Alaska Legislature database',
-      description: TOOL_DESCRIPTION,
+      description: RUN_SQL_DESCRIPTION,
       inputSchema: {
         sql: z.string().describe('One SQLite SELECT (or WITH ... SELECT) statement.'),
         params: z
@@ -37,7 +46,13 @@ export function createServer(env: Env): McpServer {
     },
     async ({ sql, params }) => {
       const out = await runQuery(env.DB, sql, params ?? []);
-      if (!out.ok) return { content: [{ type: 'text', text: `Error: ${out.error}` }], isError: true };
+      if (!out.ok) {
+        // Usually a guessed name: point to the guide.
+        const hint = /no such (column|table)|syntax error/.test(out.error)
+          ? ' Call describe_database for the schema.'
+          : '';
+        return { content: [{ type: 'text', text: `Error: ${out.error}${hint}` }], isError: true };
+      }
       return { content: [{ type: 'text', text: JSON.stringify(out.result) }] };
     },
   );

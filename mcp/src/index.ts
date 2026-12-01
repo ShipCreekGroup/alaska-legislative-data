@@ -1,4 +1,4 @@
-// The Alaska Legislature MCP server: one read-only SQL tool over D1, served
+// The Alaska Legislature MCP server: a read-only SQL tool over D1 and a guide to it, served
 // statelessly at /mcp (a new server and transport per request). A Worker's
 // entry module may export only handlers, so the rest lives in server.ts.
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -22,7 +22,7 @@ export default {
     }
     if (url.pathname === '/') {
       return new Response(
-        `Alaska Legislature MCP server.\n\nConnect your MCP client to ${url.origin}/mcp (Streamable HTTP, no login).\nIt has one tool, run_sql, for read-only SQL over bills, votes, legislators and bill text.\n\nDocs: ${REPO}\nBulk data: ${RELEASES}\n`,
+        `Alaska Legislature MCP server.\n\nConnect your MCP client to ${url.origin}/mcp (Streamable HTTP, no login).\nIt has two tools: describe_database (a guide to the data) and run_sql (read-only SQL over bills, votes, legislators and bill text).\n\nDocs: ${REPO}\nBulk data: ${RELEASES}\n`,
         { headers: { 'content-type': 'text/plain; charset=utf-8' } },
       );
     }

@@ -11,6 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { unstable_startWorker } from 'wrangler';
 import { writeD1Sql } from '../src/build/d1.ts';
+import { D1_TABLES } from '../src/build/d1-schema.ts';
 import { EXAMPLES } from '../mcp/src/description.ts';
 import { RATE_LIMIT_MESSAGE } from '../mcp/src/server.ts';
 import { FIXTURE_EXPORT } from './d1-helpers.ts';
@@ -53,17 +54,31 @@ describe('MCP worker', { timeout: 120_000 }, () => {
   const call = async (sql: string, params?: unknown[]) =>
     (await client.callTool({ name: 'run_sql', arguments: params ? { sql, params } : { sql } })) as ToolResult;
 
-  it('lists the run_sql tool, with the schema in its description', async () => {
+  it('lists describe_database and a short run_sql, both read-only', async () => {
     const { tools } = await client.listTools();
-    assert.deepEqual(
-      tools.map((t) => t.name),
-      ['run_sql'],
-    );
-    assert.match(tools[0]!.description!, /billVersions_fts/);
-    assert.equal(tools[0]!.annotations?.readOnlyHint, true);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['describe_database', 'run_sql']);
+    for (const tool of tools) assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
+    // Every conversation pays for these descriptions, so keep them short.
+    const runSql = tools.find((t) => t.name === 'run_sql')!;
+    assert.ok(runSql.description!.length < 1200, `run_sql description is ${runSql.description!.length} characters`);
+    assert.match(runSql.description!, /describe_database/);
   });
 
-  it('runs every example in the description', async () => {
+  it('describes every column of every table in the guide', async () => {
+    const result = (await client.callTool({ name: 'describe_database', arguments: {} })) as ToolResult;
+    const guide = result.content[0]!.text;
+    for (const t of D1_TABLES) {
+      for (const c of t.columns) assert.ok(guide.includes(c.name), `${t.name}.${c.name} is not in the guide`);
+    }
+  });
+
+  it('points to the guide when a query names something that does not exist', async () => {
+    const result = await call('SELECT Nope FROM bills');
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /no such column.*describe_database/);
+  });
+
+  it('runs every example in the guide', async () => {
     for (const example of EXAMPLES) {
       const result = await call(example.sql);
       assert.ok(!result.isError, `${example.title}: ${result.content[0]?.text}`);
