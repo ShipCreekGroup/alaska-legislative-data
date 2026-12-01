@@ -36,10 +36,11 @@ Pages are rendered on request by a Cloudflare Worker that reads the JSON files f
 pages are kept in Cloudflare's edge cache, keyed by the data's last-updated date, so each page is
 rendered at most once per nightly update (`src/start.ts`). Browsers keep pages for 5 minutes.
 
-1. Each night, after `ak_leg.duckdb` is built, run `scripts/extract.ts` with
-   `--fetched <time the scrape ran>` and upload the output folder to the R2 bucket under
-   `site/latest/`. Pages show that time as when the data was checked against akleg.gov; without
-   the flag it falls back to the database file's modification time.
+1. Each night, after `ak_leg.duckdb` is built, run `scripts/extract.ts` and upload the output
+   folder to the R2 bucket under `site/latest/`. Pages show when their legislature was last
+   checked against akleg.gov, from the database's `fetches` table; the footer shows the latest
+   check. For databases built before that table existed, every legislature uses the file's
+   modification time.
 2. Put the bucket name in `wrangler.jsonc`.
 3. Build and deploy:
    ```bash

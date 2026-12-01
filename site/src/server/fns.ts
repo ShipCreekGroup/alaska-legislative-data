@@ -38,6 +38,7 @@ export const fetchLegislatureSummary = createServerFn({ method: 'GET' })
       number: leg.number,
       changed: leg.changed,
       trackedSince: leg.trackedSince,
+      checked: leg.checked,
       counts: { bills: leg.bills.length, votes: leg.votes.length, members: leg.members.length },
       members: leg.members,
       recentVotes: leg.votes.slice(0, 10),

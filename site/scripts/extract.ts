@@ -3,20 +3,17 @@
 //   votes/<VoteId>.json, members/<MemberId>.json, people/<PersonId>.json, people/index.json
 // File names are encodeURIComponent(id). The site reads these from disk (DATA_DIR) or from R2.
 //
-// Usage: node scripts/extract.ts <path/to/ak_leg.duckdb> <out dir> [--fetched <ISO timestamp>]
-// --fetched is when the data was scraped from the Legislature. It defaults to the database file's
-// modification time, which the nightly build sets right after scraping.
+// Usage: node scripts/extract.ts <path/to/ak_leg.duckdb> <out dir>
+// When each legislature was last checked against akleg.gov comes from the database's `fetches` table.
 import { DuckDBInstance } from '@duckdb/node-api';
 import { mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [dbPath, outDir] = process.argv.slice(2);
 if (!dbPath || !outDir) {
-  console.error('Usage: node scripts/extract.ts <ak_leg.duckdb> <out dir> [--fetched <ISO timestamp>]');
+  console.error('Usage: node scripts/extract.ts <ak_leg.duckdb> <out dir>');
   process.exit(1);
 }
-const fetchedArg = process.argv.indexOf('--fetched');
-const fetched = new Date(fetchedArg > 0 ? process.argv[fetchedArg + 1]! : (await stat(dbPath)).mtime).toISOString();
 
 const db = await DuckDBInstance.create(dbPath, { access_mode: 'READ_ONLY' });
 const conn = await db.connect();
@@ -49,6 +46,21 @@ if (!(await hasTable('bills_history'))) {
     CREATE TEMP TABLE people_history AS SELECT PersonId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM people WHERE false;
   `);
 }
+
+// Older exports have no fetches table; count every legislature as checked when the file was written.
+if (!(await hasTable('fetches'))) {
+  const fileTime = (await stat(dbPath)).mtime.toISOString();
+  await conn.run(`
+    CREATE TEMP TABLE fetches AS SELECT LegislatureNumber AS Legislature, '${fileTime}'::TIMESTAMPTZ AS FetchedAt
+    FROM (SELECT LegislatureNumber FROM members UNION SELECT LegislatureNumber FROM bills);
+  `);
+}
+// When each legislature was last checked against akleg.gov, as an ISO timestamp in UTC.
+await conn.run(`
+  CREATE TEMP TABLE checked AS
+    SELECT Legislature AS LegislatureNumber, strftime(timezone('UTC', FetchedAt), '%Y-%m-%dT%H:%M:%SZ') AS checked
+    FROM fetches;
+`);
 
 // Newer exports split the amendment number into three columns.
 const newAmendments = await hasColumn('votes', 'VoteAmendmentId');
@@ -162,9 +174,10 @@ await writeDocs(
     FROM who LEFT JOIN ch_member ch USING (MemberId) GROUP BY 1),
   legs AS (SELECT DISTINCT LegislatureNumber FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills)
   SELECT l.LegislatureNumber, to_json({number: l.LegislatureNumber, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
+      checked: ck.checked,
       bills: coalesce(b.bills, []), votes: coalesce(v.votes, []), members: coalesce(m.members, [])})::VARCHAR
   FROM legs l LEFT JOIN b USING (LegislatureNumber) LEFT JOIN v USING (LegislatureNumber) LEFT JOIN m USING (LegislatureNumber)
-    LEFT JOIN ch_leg ch USING (LegislatureNumber)
+    LEFT JOIN ch_leg ch USING (LegislatureNumber) LEFT JOIN checked ck USING (LegislatureNumber)
 `,
 );
 
@@ -184,9 +197,9 @@ await writeDocs(
     FROM vsum WHERE BillId IS NOT NULL GROUP BY 1)
   SELECT b.BillId, to_json({id: b.BillId, legislature: b.LegislatureNumber, number: b.BillNumber, name: b.BillName,
       title: b.BillShortTitle, statusDate: b.BillStatusDate, subjects: bs.subjects, vetoed: b.BillVetoed,
-      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
   FROM bills b LEFT JOIN bsub bs USING (BillId) LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
-    LEFT JOIN ch_bill ch USING (BillId)
+    LEFT JOIN ch_bill ch USING (BillId) LEFT JOIN checked ck ON ck.LegislatureNumber = b.LegislatureNumber
 `,
 );
 
@@ -198,8 +211,9 @@ await writeDocs(
       billNumber: b.BillNumber, billTitle: b.BillShortTitle, letter: bv.BillVersionLetter, title: bv.BillVersionTitle,
       name: bv.BillVersionName, introDate: bv.BillVersionIntroDate, passedHouse: bv.BillVersionPassedHouse,
       passedSenate: bv.BillVersionPassedSenate, workOrder: bv.BillVersionWorkOrder, pdfUrl: bv.BillVersionPdfUrl,
-      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, fullText: bv.BillVersionFullText})::VARCHAR
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, fullText: bv.BillVersionFullText})::VARCHAR
   FROM billVersions bv JOIN bills b USING (BillId) LEFT JOIN ch_version ch USING (BillVersionId)
+    LEFT JOIN checked ck ON ck.LegislatureNumber = b.LegislatureNumber
 `,
 );
 
@@ -215,8 +229,9 @@ await writeDocs(
   SELECT v.VoteId, to_json({id: v.VoteId, legislature: v.LegislatureNumber, chamber: v.VoteChamber, number: v.VoteNumber,
       date: v.VoteDate, title: v.VoteTitle, description: v.VoteDescription, billId: v.BillId, billNumber: v.BillNumber,
       billTitle: v.BillShortTitle, amendment: v.amendment, subAmendment: v.subAmendment, amendmentId: v.amendmentId,
-      y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, choices: coalesce(c.choices, [])})::VARCHAR
+      y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, choices: coalesce(c.choices, [])})::VARCHAR
   FROM vsum v LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
+    LEFT JOIN checked ck ON ck.LegislatureNumber = v.LegislatureNumber
 `,
 );
 
@@ -240,8 +255,9 @@ await writeDocs(
       firstName: w.PersonFirstName, lastName: w.PersonLastName, chamber: w.MemberChamber, district: w.MemberDistrict,
       party: w.MemberParty, majority: w.MemberIsMajority, code: w.MemberCode, otherTerms: t.terms,
       y: coalesce(c.y, 0), n: coalesce(c.n, 0), e: coalesce(c.e, 0), a: coalesce(c.a, 0), changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
-      votes: coalesce(c.votes, [])})::VARCHAR
+      checked: ck.checked, votes: coalesce(c.votes, [])})::VARCHAR
   FROM who w LEFT JOIN c USING (MemberId) LEFT JOIN terms t USING (PersonId) LEFT JOIN ch_member ch USING (MemberId)
+    LEFT JOIN checked ck ON ck.LegislatureNumber = w.LegislatureNumber
 `,
 );
 
@@ -274,16 +290,17 @@ const people = await rows(`
 await writeFile(join(outDir, 'people', 'index.json'), String(people[0]![0]));
 
 const meta = await rows(`
-  SELECT to_json({fetched: '${fetched}',
+  SELECT to_json({fetched: (SELECT max(checked) FROM checked),
     changed: (SELECT max(d) FROM ch_leg),
     trackedSince: (SELECT min(f) FROM ch_leg),
     bills: (SELECT count(*) FROM bills), votes: (SELECT count(*) FROM votes), choices: (SELECT count(*) FROM choices),
     people: (SELECT count(*) FROM people), versions: (SELECT count(*) FROM billVersions),
-    legislatures: (SELECT list({number: n, bills: nb, votes: nv, members: nm} ORDER BY n DESC) FROM (
+    legislatures: (SELECT list({number: n, bills: nb, votes: nv, members: nm, checked: ck.checked} ORDER BY n DESC) FROM (
       SELECT l.n, (SELECT count(*) FROM bills WHERE LegislatureNumber = l.n) nb,
         (SELECT count(*) FROM votes WHERE LegislatureNumber = l.n) nv,
         (SELECT count(*) FROM members WHERE LegislatureNumber = l.n) nm
-      FROM (SELECT DISTINCT LegislatureNumber n FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills) l))})::VARCHAR`);
+      FROM (SELECT DISTINCT LegislatureNumber n FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills) l)
+      LEFT JOIN checked ck ON ck.LegislatureNumber = n)})::VARCHAR`);
 await writeFile(join(outDir, 'meta.json'), String(meta[0]![0]));
 
 console.error(`Wrote ${written} documents to ${outDir}`);

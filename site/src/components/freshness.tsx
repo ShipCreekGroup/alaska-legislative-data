@@ -1,7 +1,7 @@
 // How current the data is: the footer line on every page, a warning when the nightly update
-// hasn't run, and the "Changed ..." note on record pages.
+// hasn't run, and the "Changed ... · Checked ..." note on record pages.
 import { Show, createSignal, onMount } from 'solid-js';
-import { akDateTime, date, freshnessText } from '~/lib/format';
+import { akDate, akDateTime, date, freshnessText } from '~/lib/format';
 import type { Freshness, Meta } from '~/lib/types';
 
 /** The nightly update runs once a day; two days without one means it has failed. */
@@ -10,7 +10,7 @@ const STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
 export function DataFreshness(props: { meta: Meta }) {
   return (
     <>
-      Checked against akleg.gov {akDateTime(props.meta.fetched)}.
+      Last checked against akleg.gov {akDateTime(props.meta.fetched)}.
       <Show when={props.meta.changed}>{(c) => <> Latest change {date(c())}.</>}</Show>
     </>
   );
@@ -39,14 +39,24 @@ export function StaleNotice(props: { meta: Meta }) {
   );
 }
 
+/** "Changed November 22, 2026 · Checked November 29, 2026" beside a record's title. */
 export function RecordFreshness(props: { record: Freshness }) {
+  const parts = () =>
+    [freshnessText(props.record), props.record.checked ? `Checked ${akDate(props.record.checked)}` : null].filter(
+      Boolean,
+    );
   return (
-    <Show when={freshnessText(props.record)}>
-      {(text) => (
-        <span class="text-xs text-muted-foreground" title="Compared nightly with the Legislature's records">
-          {text()}
-        </span>
-      )}
+    <Show when={parts().length}>
+      <span
+        class="text-xs text-muted-foreground"
+        title={
+          props.record.checked
+            ? `This legislature was last checked against akleg.gov ${akDateTime(props.record.checked)}`
+            : undefined
+        }
+      >
+        {parts().join(' · ')}
+      </span>
     </Show>
   );
 }

@@ -35,6 +35,8 @@ Every record has a permanent page, a Markdown copy and a JSON copy. IDs are stab
 - Every record's JSON has \`changed\` (the latest date its data changed, or null) and \`trackedSince\`
   (when change tracking began for it). Its Markdown copy says the same, and the page's
   Last-Modified header and JSON-LD dateModified carry the date.
+- The nightly update re-checks only recent legislatures. Records in a legislature have \`checked\`,
+  when that legislature was last checked against akleg.gov. Legislators' career pages (people) have none.
 
 ## Bulk data and analysis
 - [SKILL.md](https://raw.githubusercontent.com/ShipCreekGroup/alaska-legislative-data/refs/heads/main/SKILL.md): schema, join rules, pitfalls, example SQL

@@ -7,6 +7,11 @@ export interface Freshness {
   changed: string | null;
   /** When this record was first loaded; null for exports without history tables. */
   trackedSince: string | null;
+  /**
+   * When the record's legislature was last checked against akleg.gov (ISO timestamp). People span
+   * several legislatures and have none.
+   */
+  checked?: string | null;
 }
 
 export interface Tally {
@@ -17,7 +22,7 @@ export interface Tally {
 }
 
 export interface Meta {
-  /** When the data was scraped from the Legislature (ISO timestamp). */
+  /** Latest time any legislature was checked against akleg.gov (ISO timestamp). */
   fetched: string;
   /** Latest date any page's data changed, or null if nothing has changed since tracking began. */
   changed: string | null;
@@ -28,7 +33,8 @@ export interface Meta {
   choices: number;
   people: number;
   versions: number;
-  legislatures: { number: number; bills: number; votes: number; members: number }[];
+  /** `checked` is when that legislature was last checked against akleg.gov. */
+  legislatures: { number: number; bills: number; votes: number; members: number; checked: string | null }[];
 }
 
 export interface VoteRow extends Tally {
