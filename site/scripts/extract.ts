@@ -3,18 +3,20 @@
 //   votes/<VoteId>.json, members/<MemberId>.json, people/<PersonId>.json, people/index.json
 // File names are encodeURIComponent(id). The site reads these from disk (DATA_DIR) or from R2.
 //
-// Usage: node scripts/extract.ts <path/to/ak_leg.duckdb> <out dir> [--updated YYYY-MM-DD]
+// Usage: node scripts/extract.ts <path/to/ak_leg.duckdb> <out dir> [--fetched <ISO timestamp>]
+// --fetched is when the data was scraped from the Legislature. It defaults to the database file's
+// modification time, which the nightly build sets right after scraping.
 import { DuckDBInstance } from '@duckdb/node-api';
-import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [dbPath, outDir] = process.argv.slice(2);
 if (!dbPath || !outDir) {
-  console.error('Usage: node scripts/extract.ts <ak_leg.duckdb> <out dir> [--updated YYYY-MM-DD]');
+  console.error('Usage: node scripts/extract.ts <ak_leg.duckdb> <out dir> [--fetched <ISO timestamp>]');
   process.exit(1);
 }
-const updatedArg = process.argv.indexOf('--updated');
-const updated = updatedArg > 0 ? process.argv[updatedArg + 1] : new Date().toISOString().slice(0, 10);
+const fetchedArg = process.argv.indexOf('--fetched');
+const fetched = new Date(fetchedArg > 0 ? process.argv[fetchedArg + 1]! : (await stat(dbPath)).mtime).toISOString();
 
 const db = await DuckDBInstance.create(dbPath, { access_mode: 'READ_ONLY' });
 const conn = await db.connect();
@@ -29,6 +31,23 @@ async function hasColumn(table: string, column: string): Promise<boolean> {
     `SELECT count(*) FROM duckdb_columns() WHERE table_name = '${table}' AND column_name = '${column}'`,
   );
   return Number(r[0]![0]) > 0;
+}
+
+async function hasTable(table: string): Promise<boolean> {
+  const r = await rows(`SELECT count(*) FROM duckdb_tables() WHERE table_name = '${table}'`);
+  return Number(r[0]![0]) > 0;
+}
+
+// Older exports have no *_history tables; stand in empty ones so every record's change date is null.
+if (!(await hasTable('bills_history'))) {
+  await conn.run(`
+    CREATE TEMP TABLE bills_history AS SELECT BillId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM bills WHERE false;
+    CREATE TEMP TABLE billVersions_history AS SELECT BillVersionId, BillId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM billVersions WHERE false;
+    CREATE TEMP TABLE votes_history AS SELECT VoteId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM votes WHERE false;
+    CREATE TEMP TABLE choices_history AS SELECT VoteId, MemberId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM choices WHERE false;
+    CREATE TEMP TABLE members_history AS SELECT MemberId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM members WHERE false;
+    CREATE TEMP TABLE people_history AS SELECT PersonId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM people WHERE false;
+  `);
 }
 
 // Newer exports split the amendment number into three columns.
@@ -51,6 +70,55 @@ await conn.run(`
   SELECT v.VoteId, v.BillId, v.LegislatureNumber, v.VoteChamber, v.VoteNumber, v.VoteDate, v.VoteTitle, v.VoteDescription,
     b.BillNumber, b.BillShortTitle, ${amendmentFields}, t.y, t.n, t.e, t.a
   FROM votes v LEFT JOIN bills b USING (BillId) LEFT JOIN tally t USING (VoteId);
+  -- Each bill's subjects, rarest in its legislature first, so pages that show only a few show the
+  -- most telling ones. A budget bill's 80+ subjects would otherwise start ADOPTION, AGENCY, ...
+  CREATE TEMP TABLE bsub AS
+  WITH s AS (SELECT BillId, LegislatureNumber, unnest(BillSubjects) AS subject FROM bills),
+  c AS (SELECT LegislatureNumber, subject, count(*) AS n FROM s GROUP BY ALL)
+  SELECT BillId, list(subject ORDER BY c.n, subject) AS subjects
+  FROM s JOIN c USING (LegislatureNumber, subject) GROUP BY 1;
+`);
+
+// When each page's data last changed. History rows record when each row was first loaded, changed
+// or removed. A page counts as changed only when something it shows (the record itself, or for a
+// bill its versions and votes, and so on) happened after the record was first loaded: f is that
+// first load, d the latest event. Pages show "Changed <d>" or "Unchanged since <f>".
+await conn.run(`
+  CREATE TEMP MACRO changed_on(f, t) AS greatest(f, coalesce(t, f));
+  CREATE TEMP TABLE ev_vote AS
+    SELECT VoteId, changed_on(ValidFrom, ValidTo) AS d FROM votes_history
+    UNION ALL SELECT VoteId, changed_on(ValidFrom, ValidTo) FROM choices_history;
+  CREATE TEMP TABLE ev_member AS
+    SELECT MemberId, changed_on(ValidFrom, ValidTo) AS d FROM members_history
+    UNION ALL SELECT MemberId, changed_on(ValidFrom, ValidTo) FROM choices_history
+    UNION ALL SELECT m.MemberId, changed_on(p.ValidFrom, p.ValidTo) FROM members m JOIN people_history p USING (PersonId);
+  CREATE TEMP TABLE ev_bill AS
+    SELECT BillId, changed_on(ValidFrom, ValidTo) AS d FROM bills_history
+    UNION ALL SELECT BillId, changed_on(ValidFrom, ValidTo) FROM billVersions_history
+    UNION ALL SELECT v.BillId, e.d FROM votes v JOIN ev_vote e USING (VoteId);
+  CREATE TEMP TABLE ev_person AS
+    SELECT PersonId, changed_on(ValidFrom, ValidTo) AS d FROM people_history
+    UNION ALL SELECT m.PersonId, e.d FROM members m JOIN ev_member e USING (MemberId);
+
+  CREATE TEMP TABLE ch_vote AS
+    SELECT VoteId, min(h.ValidFrom) AS f, (SELECT max(d) FROM ev_vote e WHERE e.VoteId = h.VoteId) AS d
+    FROM votes_history h GROUP BY 1;
+  CREATE TEMP TABLE ch_member AS
+    SELECT MemberId, min(h.ValidFrom) AS f, (SELECT max(d) FROM ev_member e WHERE e.MemberId = h.MemberId) AS d
+    FROM members_history h GROUP BY 1;
+  CREATE TEMP TABLE ch_version AS
+    SELECT BillVersionId, min(ValidFrom) AS f, max(changed_on(ValidFrom, ValidTo)) AS d FROM billVersions_history GROUP BY 1;
+  CREATE TEMP TABLE ch_bill AS
+    SELECT BillId, min(h.ValidFrom) AS f, (SELECT max(d) FROM ev_bill e WHERE e.BillId = h.BillId) AS d
+    FROM bills_history h GROUP BY 1;
+  CREATE TEMP TABLE ch_person AS
+    SELECT PersonId, min(h.ValidFrom) AS f, (SELECT max(d) FROM ev_person e WHERE e.PersonId = h.PersonId) AS d
+    FROM people_history h GROUP BY 1;
+  CREATE TEMP TABLE ch_leg AS
+    SELECT LegislatureNumber, min(f) AS f, max(CASE WHEN d > f THEN d END) AS d FROM (
+      SELECT b.LegislatureNumber, c.f, c.d FROM bills b JOIN ch_bill c USING (BillId)
+      UNION ALL SELECT m.LegislatureNumber, c.f, c.d FROM members m JOIN ch_member c USING (MemberId)
+      UNION ALL SELECT v.LegislatureNumber, c.f, c.d FROM votes v JOIN ch_vote c USING (VoteId)) GROUP BY 1;
 `);
 
 let written = 0;
@@ -78,22 +146,25 @@ await writeDocs(
   `
   WITH b AS (
     SELECT LegislatureNumber, list({id: BillId, number: BillNumber, title: BillShortTitle, statusDate: BillStatusDate,
-      vetoed: BillVetoed, subjects: BillSubjects} ORDER BY BillNumber) AS bills
-    FROM bills GROUP BY 1),
+      vetoed: BillVetoed, subjects: bsub.subjects, changed: CASE WHEN ch.d > ch.f THEN ch.d END}
+      -- HB 2 before HB 10: by prefix, then numerically
+      ORDER BY trim(regexp_extract(BillNumber, '^[^0-9]*')), try_cast(regexp_extract(BillNumber, '[0-9]+') AS INTEGER), BillNumber) AS bills
+    FROM bills LEFT JOIN bsub USING (BillId) LEFT JOIN ch_bill ch USING (BillId) GROUP BY 1),
   v AS (
     SELECT LegislatureNumber, list({id: VoteId, billId: BillId, billNumber: BillNumber, billTitle: BillShortTitle,
       date: VoteDate, chamber: VoteChamber, number: VoteNumber, title: VoteTitle, description: VoteDescription,
-      y: y, n: n, e: e, a: a} ORDER BY VoteDate DESC, VoteNumber DESC) AS votes
-    FROM vsum GROUP BY 1),
+      y: y, n: n, e: e, a: a, changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY VoteDate DESC, VoteNumber DESC) AS votes
+    FROM vsum LEFT JOIN ch_vote ch USING (VoteId) GROUP BY 1),
   m AS (
     SELECT LegislatureNumber, list({id: MemberId, personId: PersonId, name: PersonFullName, lastName: PersonLastName,
-      chamber: MemberChamber, district: MemberDistrict, party: MemberParty, majority: MemberIsMajority, code: MemberCode}
-      ORDER BY MemberChamber, PersonLastName) AS members
-    FROM who GROUP BY 1),
+      chamber: MemberChamber, district: MemberDistrict, party: MemberParty, majority: MemberIsMajority, code: MemberCode,
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY MemberChamber, PersonLastName) AS members
+    FROM who LEFT JOIN ch_member ch USING (MemberId) GROUP BY 1),
   legs AS (SELECT DISTINCT LegislatureNumber FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills)
-  SELECT l.LegislatureNumber, to_json({number: l.LegislatureNumber,
+  SELECT l.LegislatureNumber, to_json({number: l.LegislatureNumber, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
       bills: coalesce(b.bills, []), votes: coalesce(v.votes, []), members: coalesce(m.members, [])})::VARCHAR
   FROM legs l LEFT JOIN b USING (LegislatureNumber) LEFT JOIN v USING (LegislatureNumber) LEFT JOIN m USING (LegislatureNumber)
+    LEFT JOIN ch_leg ch USING (LegislatureNumber)
 `,
 );
 
@@ -112,9 +183,10 @@ await writeDocs(
       ORDER BY VoteDate, VoteNumber) AS votes
     FROM vsum WHERE BillId IS NOT NULL GROUP BY 1)
   SELECT b.BillId, to_json({id: b.BillId, legislature: b.LegislatureNumber, number: b.BillNumber, name: b.BillName,
-      title: b.BillShortTitle, statusDate: b.BillStatusDate, subjects: b.BillSubjects, vetoed: b.BillVetoed,
-      versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
-  FROM bills b LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
+      title: b.BillShortTitle, statusDate: b.BillStatusDate, subjects: bs.subjects, vetoed: b.BillVetoed,
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
+  FROM bills b LEFT JOIN bsub bs USING (BillId) LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
+    LEFT JOIN ch_bill ch USING (BillId)
 `,
 );
 
@@ -126,8 +198,8 @@ await writeDocs(
       billNumber: b.BillNumber, billTitle: b.BillShortTitle, letter: bv.BillVersionLetter, title: bv.BillVersionTitle,
       name: bv.BillVersionName, introDate: bv.BillVersionIntroDate, passedHouse: bv.BillVersionPassedHouse,
       passedSenate: bv.BillVersionPassedSenate, workOrder: bv.BillVersionWorkOrder, pdfUrl: bv.BillVersionPdfUrl,
-      fullText: bv.BillVersionFullText})::VARCHAR
-  FROM billVersions bv JOIN bills b USING (BillId)
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, fullText: bv.BillVersionFullText})::VARCHAR
+  FROM billVersions bv JOIN bills b USING (BillId) LEFT JOIN ch_version ch USING (BillVersionId)
 `,
 );
 
@@ -143,8 +215,8 @@ await writeDocs(
   SELECT v.VoteId, to_json({id: v.VoteId, legislature: v.LegislatureNumber, chamber: v.VoteChamber, number: v.VoteNumber,
       date: v.VoteDate, title: v.VoteTitle, description: v.VoteDescription, billId: v.BillId, billNumber: v.BillNumber,
       billTitle: v.BillShortTitle, amendment: v.amendment, subAmendment: v.subAmendment, amendmentId: v.amendmentId,
-      y: v.y, n: v.n, e: v.e, a: v.a, choices: coalesce(c.choices, [])})::VARCHAR
-  FROM vsum v LEFT JOIN c USING (VoteId)
+      y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, choices: coalesce(c.choices, [])})::VARCHAR
+  FROM vsum v LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
 `,
 );
 
@@ -167,8 +239,9 @@ await writeDocs(
   SELECT w.MemberId, to_json({id: w.MemberId, legislature: w.LegislatureNumber, personId: w.PersonId, name: w.PersonFullName,
       firstName: w.PersonFirstName, lastName: w.PersonLastName, chamber: w.MemberChamber, district: w.MemberDistrict,
       party: w.MemberParty, majority: w.MemberIsMajority, code: w.MemberCode, otherTerms: t.terms,
-      y: coalesce(c.y, 0), n: coalesce(c.n, 0), e: coalesce(c.e, 0), a: coalesce(c.a, 0), votes: coalesce(c.votes, [])})::VARCHAR
-  FROM who w LEFT JOIN c USING (MemberId) LEFT JOIN terms t USING (PersonId)
+      y: coalesce(c.y, 0), n: coalesce(c.n, 0), e: coalesce(c.e, 0), a: coalesce(c.a, 0), changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
+      votes: coalesce(c.votes, [])})::VARCHAR
+  FROM who w LEFT JOIN c USING (MemberId) LEFT JOIN terms t USING (PersonId) LEFT JOIN ch_member ch USING (MemberId)
 `,
 );
 
@@ -186,8 +259,9 @@ await writeDocs(
       y: coalesce(per.y, 0), n: coalesce(per.n, 0), missed: coalesce(per.missed, 0)} ORDER BY w.LegislatureNumber, w.MemberChamber) AS terms
     FROM who w LEFT JOIN per USING (MemberId) GROUP BY 1)
   SELECT p.PersonId, to_json({id: p.PersonId, name: p.PersonFullName, firstName: p.PersonFirstName, lastName: p.PersonLastName,
-      middleName: p.PersonMiddleName, nickName: p.PersonNickName, suffix: p.PersonSuffix, terms: coalesce(t.terms, [])})::VARCHAR
-  FROM people p LEFT JOIN terms t USING (PersonId)
+      middleName: p.PersonMiddleName, nickName: p.PersonNickName, suffix: p.PersonSuffix, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
+      terms: coalesce(t.terms, [])})::VARCHAR
+  FROM people p LEFT JOIN terms t USING (PersonId) LEFT JOIN ch_person ch USING (PersonId)
 `,
 );
 
@@ -200,7 +274,9 @@ const people = await rows(`
 await writeFile(join(outDir, 'people', 'index.json'), String(people[0]![0]));
 
 const meta = await rows(`
-  SELECT to_json({updated: '${updated}',
+  SELECT to_json({fetched: '${fetched}',
+    changed: (SELECT max(d) FROM ch_leg),
+    trackedSince: (SELECT min(f) FROM ch_leg),
     bills: (SELECT count(*) FROM bills), votes: (SELECT count(*) FROM votes), choices: (SELECT count(*) FROM choices),
     people: (SELECT count(*) FROM people), versions: (SELECT count(*) FROM billVersions),
     legislatures: (SELECT list({number: n, bills: nb, votes: nv, members: nm} ORDER BY n DESC) FROM (

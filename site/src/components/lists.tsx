@@ -3,7 +3,8 @@
 // client-side navigation.
 import { For, Show } from 'solid-js';
 import { TallyBar, TallyText } from '~/components/site';
-import { CHOICE, chamberName, date, memberTitleShort, partyName, voteMotion } from '~/lib/format';
+import { CHOICE, chamberName, date, memberTitleShort, partyName, subjectName, voteMotion } from '~/lib/format';
+import { href } from '~/lib/search';
 import { paths } from '~/lib/paths';
 import type { BillRow, MemberRow, MemberVote, VoteRow } from '~/lib/types';
 
@@ -82,14 +83,37 @@ export function VotesTable(props: { votes: VoteRow[]; showBill?: boolean }) {
   );
 }
 
-export function BillsTable(props: { bills: BillRow[] }) {
+/** A bill's most telling subjects as links to the subject filter, with "+N" for the rest. */
+function subjectLinks(subjects: string[] | null, legislature: number, max: number) {
+  const list = subjects ?? [];
+  const links = list
+    .slice(0, max)
+    .map(
+      (sub) =>
+        `<a class="mu no-underline hover:underline" href="${esc(href('/bills', { legislature, subject: sub }))}">${esc(subjectName(sub))}</a>`,
+    )
+    .join(' · ');
+  return list.length > max ? `${links} <span class="mu">+${list.length - max}</span>` : links;
+}
+
+export function BillsTable(props: { bills: BillRow[]; legislature: number }) {
+  // Bills before the 18th Legislature mostly have no subjects; skip the empty column.
+  const hasSubjects = () => props.bills.some((b) => b.subjects?.length);
   const rows = () =>
     props.bills
       .map(
         (b) =>
           `<tr><td class="nw b"><a href="${paths.bill(b.id)}">${esc(b.number)}</a></td><td>${esc(b.title)}${
             b.vetoed ? ' <span class="ch ch-N">Vetoed</span>' : ''
-          }</td><td class="mu text-xs">${esc((b.subjects ?? []).slice(0, 4).join(' · '))}</td><td class="nw">${
+          }${
+            b.subjects?.length
+              ? `<div class="mt-0.5 text-xs sm:hidden">${subjectLinks(b.subjects, props.legislature, 2)}</div>`
+              : ''
+          }</td>${
+            hasSubjects()
+              ? `<td class="hidden text-xs sm:table-cell">${subjectLinks(b.subjects, props.legislature, 3)}</td>`
+              : ''
+          }<td class="nw">${
             b.statusDate ? date(b.statusDate, 'short') : ''
           }</td></tr>`,
       )
@@ -101,7 +125,9 @@ export function BillsTable(props: { bills: BillRow[] }) {
           <tr>
             <th>Bill</th>
             <th>Title</th>
-            <th>Subjects</th>
+            <Show when={hasSubjects()}>
+              <th class="hidden sm:table-cell">Subjects</th>
+            </Show>
             <th>Last action</th>
           </tr>
         </thead>

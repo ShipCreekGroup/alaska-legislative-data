@@ -25,7 +25,7 @@ export async function sitemapIndex(): Promise<Response> {
   }
   return xml(
     `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${names
-      .map((n) => `<sitemap><loc>${SITE_URL}/sitemaps/${n}.xml</loc><lastmod>${meta.updated}</lastmod></sitemap>`)
+      .map((n) => `<sitemap><loc>${SITE_URL}/sitemaps/${n}.xml</loc><lastmod>${meta.changed ?? meta.trackedSince ?? meta.fetched.slice(0, 10)}</lastmod></sitemap>`)
       .join('\n')}\n</sitemapindex>`,
   );
 }
@@ -35,7 +35,7 @@ export async function sitemap(name: string): Promise<Response | null> {
   if (name === 'pages') {
     const legs = meta.legislatures.map((l) => l.number);
     return urlset([
-      loc('/', meta.updated),
+      loc('/', meta.fetched.slice(0, 10)),
       ...['/legislatures', '/bills', '/votes', '/legislators', '/people', '/ask', '/developers'].map((p) => loc(p)),
       ...legs.map((n) => loc(`/legislatures/${n}`)),
       ...meta.legislatures.filter((l) => l.bills).map((l) => loc(`/bills?legislature=${l.number}`)),
@@ -53,11 +53,11 @@ export async function sitemap(name: string): Promise<Response | null> {
   if (!leg) return null;
   switch (m[1]) {
     case 'bills':
-      return urlset(leg.bills.map((b) => loc(`/bills/${enc(b.id)}`, b.statusDate)));
+      return urlset(leg.bills.map((b) => loc(`/bills/${enc(b.id)}`, b.changed ?? b.statusDate)));
     case 'votes':
-      return urlset(leg.votes.map((v) => loc(`/votes/${enc(v.id)}`, v.date)));
+      return urlset(leg.votes.map((v) => loc(`/votes/${enc(v.id)}`, v.changed ?? v.date)));
     case 'members':
-      return urlset(leg.members.map((x) => loc(`/members/${enc(x.id)}`)));
+      return urlset(leg.members.map((x) => loc(`/members/${enc(x.id)}`, x.changed)));
     case 'versions': {
       // Version ids live in each bill's document.
       const urls: string[] = [];

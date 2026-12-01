@@ -4,7 +4,7 @@ import { buttonVariants } from '~/components/ui/button';
 import { Section } from '~/components/site';
 import { VoteCards } from '~/components/lists';
 import { fetchLegislatureSummary, fetchMeta } from '~/server/fns';
-import { date, fmt, legName, legYears } from '~/lib/format';
+import { akDate, date, fmt, legName, legYears } from '~/lib/format';
 import { seo } from '~/lib/seo';
 
 export const Route = createFileRoute('/')({
@@ -29,7 +29,7 @@ export const Route = createFileRoute('/')({
         spatialCoverage: 'Alaska, United States',
         temporalCoverage: '1981/..',
         isAccessibleForFree: true,
-        dateModified: loaderData?.meta.updated,
+        dateModified: loaderData?.meta.changed ?? undefined,
         distribution: [
           {
             '@type': 'DataDownload',
@@ -60,7 +60,8 @@ function Home() {
             <b class="text-white">{fmt(data().meta.bills)}</b> bills ·{' '}
             <b class="text-white">{fmt(data().meta.votes)}</b> roll calls ·{' '}
             <b class="text-white">{fmt(data().meta.choices)}</b> individual votes ·{' '}
-            <b class="text-white">{fmt(data().meta.people)}</b> legislators · updated {date(data().meta.updated)}
+            <b class="text-white">{fmt(data().meta.people)}</b> legislators · checked against akleg.gov{' '}
+            {akDate(data().meta.fetched)}
           </p>
           <div class="flex flex-wrap gap-2 pt-2">
             <Link

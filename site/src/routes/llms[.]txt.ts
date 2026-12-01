@@ -12,7 +12,8 @@ export const Route = createFileRoute('/llms.txt')({
         const body = `# Alaska Legislative Data
 
 > Every Alaska State Legislature bill, roll-call vote, individual legislator vote, legislator and bill text since 1981.
-> Updated nightly (last: ${meta?.updated}). MIT license. Maintained by Ship Creek Group, Anchorage.
+> Updated nightly. Last checked against akleg.gov: ${meta?.fetched}. Latest change to any record: ${meta?.changed ?? 'none since tracking began'}.
+> MIT license. Maintained by Ship Creek Group, Anchorage.
 
 Every record has a permanent page, a Markdown copy and a JSON copy. IDs are stable and match the downloadable tables.
 
@@ -29,6 +30,11 @@ Every record has a permanent page, a Markdown copy and a JSON copy. IDs are stab
 - Add .md to any record page for a Markdown copy with no layout, e.g. ${SITE_URL}/legislatures/${current}.md
   (or send Accept: text/markdown). Markdown lists are not paginated.
 - ${SITE_URL}/data/<bills|bill-versions|votes|members|people|legislatures>/<id>.json
+
+## Freshness
+- Every record's JSON has \`changed\` (the latest date its data changed, or null) and \`trackedSince\`
+  (when change tracking began for it). Its Markdown copy says the same, and the page's
+  Last-Modified header and JSON-LD dateModified carry the date.
 
 ## Bulk data and analysis
 - [SKILL.md](https://raw.githubusercontent.com/ShipCreekGroup/alaska-legislative-data/refs/heads/main/SKILL.md): schema, join rules, pitfalls, example SQL

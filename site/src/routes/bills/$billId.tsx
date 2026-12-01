@@ -2,8 +2,9 @@ import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
 import { Badge } from '~/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, DataLinks, PageTitle, Section } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
 import { VotesTable } from '~/components/lists';
+import { BillSubjects } from '~/components/subjects';
 import { fetchBill } from '~/server/fns';
 import { SITE_URL, akleg, clip, date, legName, legYears } from '~/lib/format';
 import { billSummary as summary } from '~/lib/summaries';
@@ -28,7 +29,8 @@ export const Route = createFileRoute('/bills/$billId')({
       description: clip(summary(b)),
       path,
       crumbs: crumbsFor(b),
-      markdown: true,
+      record: true,
+      modified: b.changed ?? b.trackedSince,
       jsonLd: {
         '@type': 'Legislation',
         name: `${b.number}: ${b.title ?? ''}`.trim(),
@@ -60,6 +62,8 @@ function BillPage() {
     <Container>
       <Breadcrumbs crumbs={crumbsFor(b())} />
       <PageTitle
+        copyLink
+        freshness={b()}
         eyebrow={`${legName(b().legislature)} · ${legYears(b().legislature)}`}
         title={
           <>
@@ -69,20 +73,17 @@ function BillPage() {
       >
         {summary(b())}
       </PageTitle>
-      <div class="flex flex-wrap items-center gap-2">
-        <Show when={b().vetoed}>
-          <Badge variant="nay">Vetoed</Badge>
-        </Show>
-        <For each={b().subjects ?? []}>
-          {(s) => (
-            <a href={href('/bills', { legislature: b().legislature, subject: s })} class="no-underline">
-              <Badge variant="outline" class="hover:bg-accent">
-                {s}
-              </Badge>
-            </a>
-          )}
-        </For>
-      </div>
+      <Show when={b().vetoed}>
+        <Badge variant="nay" class="mb-3">
+          Vetoed
+        </Badge>
+      </Show>
+      <Show when={b().subjects?.length}>
+        <BillSubjects
+          subjects={b().subjects!}
+          link={(subject) => href('/bills', { legislature: b().legislature, subject })}
+        />
+      </Show>
       <p class="mt-4 text-sm">
         <a href={akleg.bill(b().legislature, b().number)} rel="external">
           Official bill page on akleg.gov ↗
@@ -137,7 +138,6 @@ function BillPage() {
           <VotesTable votes={b().votes} showBill={false} />
         </Show>
       </Section>
-      <DataLinks kind="bills" id={b().id} />
     </Container>
   );
 }

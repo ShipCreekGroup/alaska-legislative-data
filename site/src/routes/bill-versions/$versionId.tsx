@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { Show } from 'solid-js';
-import { Breadcrumbs, Container, DataLinks, PageTitle, Section } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
 import { fetchBillVersion } from '~/server/fns';
 import { SITE_URL, clip, date, legName, legYears } from '~/lib/format';
 import { versionSummary as summary } from '~/lib/summaries';
@@ -25,7 +25,8 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
       description: clip(summary(v) + (v.fullText ? ' ' + v.fullText : '')),
       path: `/bill-versions/${encodeURIComponent(v.id)}`,
       crumbs: crumbsFor(v),
-      markdown: true,
+      record: true,
+      modified: v.changed ?? v.trackedSince,
       jsonLd: {
         '@type': 'Legislation',
         name: v.name,
@@ -48,6 +49,8 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
       <Container>
         <Breadcrumbs crumbs={crumbsFor(v())} />
         <PageTitle
+          copyLink
+          freshness={v()}
           eyebrow={`${legName(v().legislature)} · ${legYears(v().legislature)}`}
           title={`${v().billNumber} version ${v().letter}`}
         >
@@ -88,7 +91,6 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
             </pre>
           </Show>
         </Section>
-        <DataLinks kind="bill-versions" id={v().id} />
       </Container>
     );
   },

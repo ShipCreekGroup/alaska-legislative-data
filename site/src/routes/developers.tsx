@@ -4,7 +4,7 @@ import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
 import { buttonVariants } from '~/components/ui/button';
 import { ApiBuilder } from '~/components/api-builder';
 import { fetchMeta } from '~/server/fns';
-import { date } from '~/lib/format';
+import { akDateTime } from '~/lib/format';
 import { seo } from '~/lib/seo';
 import { cn } from '~/lib/utils';
 
@@ -44,7 +44,7 @@ function Developers() {
       <Breadcrumbs crumbs={crumbs} />
       <PageTitle title="Data and API">
         Everything on this site is free to download and reuse under the MIT license. Please credit Ship Creek Group.
-        Last updated {date(meta().updated)}.
+        Checked against the Legislature's records {akDateTime(meta().fetched)}.
       </PageTitle>
 
       <Section title="Download">

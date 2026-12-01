@@ -20,7 +20,8 @@ export const Route = createFileRoute('/legislatures/$legislature')({
       description: `The ${name} Alaska State Legislature: ${fmt(d.counts.bills)} bills, ${fmt(d.counts.votes)} roll-call votes and ${d.counts.members} members, with how each legislator voted.`,
       path: `/legislatures/${d.number}`,
       crumbs: crumbsFor(d.number),
-      markdown: true,
+      record: true,
+      modified: d.changed ?? d.trackedSince,
       jsonLd: { '@type': 'GovernmentOrganization', name: `${name}, Alaska State Legislature`, areaServed: 'Alaska' },
     });
   },
@@ -41,7 +42,7 @@ function LegislaturePage() {
   return (
     <Container>
       <Breadcrumbs crumbs={crumbsFor(leg())} />
-      <PageTitle eyebrow={legYears(leg())} title={`${legFull(leg())}`}>
+      <PageTitle copyLink freshness={d()} eyebrow={legYears(leg())} title={`${legFull(leg())}`}>
         The {legName(leg())} met in {legYears(leg())}. It considered {fmt(d().counts.bills)} bills and recorded{' '}
         {fmt(d().counts.votes)} roll-call votes on the House and Senate floors.
       </PageTitle>

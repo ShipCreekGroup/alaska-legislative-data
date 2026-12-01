@@ -1,15 +1,17 @@
 // Runs on every request to the server.
 // 1. Markdown: /bills/<id>.md (or Accept: text/markdown) returns the record as Markdown.
 // 2. Caching: GET responses get Cache-Control. On Cloudflare, rendered responses are also kept in
-//    the edge cache. The cache key includes the data's last-updated date, so the nightly update
-//    replaces everything without an explicit purge.
+//    the edge cache. The cache key includes when the data was fetched, so the nightly update
+//    replaces everything without an explicit purge. In development, browsers don't cache pages.
+// 3. Record pages and their Markdown copies get Last-Modified: when the record's data last changed.
 import { createMiddleware, createStart } from '@tanstack/solid-start';
 import { SITE_URL } from '~/lib/format';
 import type { Meta } from '~/lib/types';
 import { markdownTarget, renderMarkdown } from '~/server/markdown';
-import { getMeta } from '~/server/store';
+import { getDoc, getMeta } from '~/server/store';
+import type { Freshness } from '~/lib/types';
 
-const BROWSER = 'public, max-age=300';
+const BROWSER = import.meta.env.DEV ? 'no-store' : 'public, max-age=300';
 const EDGE = 'public, max-age=86400';
 
 type EdgeCache = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void> };
@@ -23,7 +25,7 @@ const edge = createMiddleware().server(async ({ request, next }) => {
   const cache = edgeCache();
   let key: Request | undefined;
   if (cache) {
-    const version = (await getMeta<Meta>())?.updated ?? '';
+    const version = (await getMeta<Meta>())?.fetched ?? '';
     const k = new URL(url);
     k.searchParams.set('__v', version);
     if (md) k.searchParams.set('__md', '1');
@@ -58,7 +60,13 @@ const edge = createMiddleware().server(async ({ request, next }) => {
   if (res.status !== 200 || res.headers.has('Set-Cookie')) return res;
   res = new Response(res.body, res);
   if (!res.headers.has('Cache-Control')) res.headers.set('Cache-Control', BROWSER);
-  if (markdownTarget(url, 'text/markdown')) res.headers.append('Vary', 'Accept');
+  const record = markdownTarget(url, 'text/markdown');
+  if (record) {
+    res.headers.append('Vary', 'Accept');
+    const doc = await getDoc<Freshness>(record.kind, record.kind === 'legislatures' ? Number(record.id) : record.id);
+    const modified = doc?.changed ?? doc?.trackedSince;
+    if (modified) res.headers.set('Last-Modified', new Date(modified + 'T00:00:00Z').toUTCString());
+  }
   if (cache && key) {
     const copy = res.clone();
     const stored = new Response(copy.body, copy);

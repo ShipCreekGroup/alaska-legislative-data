@@ -1,6 +1,14 @@
 export type Choice = 'Y' | 'N' | 'E' | 'A';
 export type Chamber = 'H' | 'S';
 
+/** Fields every record page's document has. */
+export interface Freshness {
+  /** Latest date this page's data changed after it was first loaded; null if it hasn't. */
+  changed: string | null;
+  /** When this record was first loaded; null for exports without history tables. */
+  trackedSince: string | null;
+}
+
 export interface Tally {
   y: number;
   n: number;
@@ -9,7 +17,12 @@ export interface Tally {
 }
 
 export interface Meta {
-  updated: string;
+  /** When the data was scraped from the Legislature (ISO timestamp). */
+  fetched: string;
+  /** Latest date any page's data changed, or null if nothing has changed since tracking began. */
+  changed: string | null;
+  /** When change tracking began; null for exports without history tables. */
+  trackedSince: string | null;
   bills: number;
   votes: number;
   choices: number;
@@ -30,6 +43,8 @@ export interface VoteRow extends Tally {
   billTitle?: string | null;
   amendment?: number | null;
   subAmendment?: number | null;
+  /** Latest date this record's page changed after it was first loaded (legislature lists only). */
+  changed?: string | null;
 }
 
 export interface BillRow {
@@ -38,7 +53,10 @@ export interface BillRow {
   title: string | null;
   statusDate: string | null;
   vetoed: boolean | null;
+  /** Rarest in the bill's legislature first. */
   subjects: string[] | null;
+  /** Latest date this record's page changed after it was first loaded (legislature lists only). */
+  changed?: string | null;
 }
 
 export interface MemberRow {
@@ -51,9 +69,11 @@ export interface MemberRow {
   party: string | null;
   majority: boolean | null;
   code: string | null;
+  /** Latest date this record's page changed after it was first loaded (legislature lists only). */
+  changed?: string | null;
 }
 
-export interface Legislature {
+export interface Legislature extends Freshness {
   number: number;
   bills: BillRow[];
   votes: VoteRow[];
@@ -72,20 +92,21 @@ export interface VersionRow {
   hasText: boolean;
 }
 
-export interface Bill {
+export interface Bill extends Freshness {
   id: string;
   legislature: number;
   number: string;
   name: string | null;
   title: string | null;
   statusDate: string | null;
+  /** Rarest in the bill's legislature first. */
   subjects: string[] | null;
   vetoed: boolean | null;
   versions: VersionRow[];
   votes: VoteRow[];
 }
 
-export interface BillVersion {
+export interface BillVersion extends Freshness {
   id: string;
   billId: string;
   legislature: number;
@@ -113,7 +134,7 @@ export interface ChoiceRow {
   choice: Choice;
 }
 
-export interface Vote extends VoteRow {
+export interface Vote extends Omit<VoteRow, 'changed'>, Freshness {
   legislature: number;
   amendmentId: string | null;
   choices: ChoiceRow[];
@@ -145,7 +166,7 @@ export interface Term {
   missed?: number;
 }
 
-export interface Member extends Tally {
+export interface Member extends Tally, Freshness {
   id: string;
   legislature: number;
   personId: string;
@@ -161,7 +182,7 @@ export interface Member extends Tally {
   votes: MemberVote[];
 }
 
-export interface Person {
+export interface Person extends Freshness {
   id: string;
   name: string;
   firstName: string;

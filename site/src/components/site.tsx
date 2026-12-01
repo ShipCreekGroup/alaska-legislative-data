@@ -1,11 +1,12 @@
 import { Link, useNavigate } from '@tanstack/solid-router';
-import { For, Show, type JSX } from 'solid-js';
+import { For, Show, createSignal, type JSX } from 'solid-js';
 import { Badge } from '~/components/ui/badge';
-import { buttonVariants } from '~/components/ui/button';
+import { Button, buttonVariants } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { CHOICE, fmt, partyName } from '~/lib/format';
 import type { Crumb } from '~/lib/seo';
-import type { Choice, Tally } from '~/lib/types';
+import type { Choice, Freshness, Meta, Tally } from '~/lib/types';
+import { DataFreshness, RecordFreshness } from '~/components/freshness';
 import { cn } from '~/lib/utils';
 
 export function SiteHeader() {
@@ -41,14 +42,21 @@ export function SiteHeader() {
   );
 }
 
-export function SiteFooter(props: { updated?: string }) {
+export function SiteFooter(props: { meta?: Meta }) {
   return (
     <footer class="mt-16 border-t">
       <div class="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 px-4 py-6 text-sm text-muted-foreground">
         <span>
           Data from the Alaska State Legislature, cleaned and published nightly by Ship Creek Group, Anchorage. MIT
           license.
-          <Show when={props.updated}> Last updated {props.updated}.</Show>
+          <Show when={props.meta}>
+            {(m) => (
+              <>
+                {' '}
+                <DataFreshness meta={m()} />
+              </>
+            )}
+          </Show>
         </span>
         <span class="flex gap-4">
           <a href="https://github.com/ShipCreekGroup/alaska-legislative-data">GitHub</a>
@@ -94,17 +102,54 @@ export function Breadcrumbs(props: { crumbs: Crumb[] }) {
   );
 }
 
-export function PageTitle(props: { eyebrow?: JSX.Element; title: JSX.Element; children?: JSX.Element }) {
+export function PageTitle(props: {
+  eyebrow?: JSX.Element;
+  title: JSX.Element;
+  /** Record pages show a button that copies the page's address. */
+  copyLink?: boolean;
+  /** Record pages say when their data last changed. */
+  freshness?: Freshness;
+  children?: JSX.Element;
+}) {
   return (
     <div class="mb-6 grid gap-2">
       <Show when={props.eyebrow}>
         <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{props.eyebrow}</div>
       </Show>
-      <h1 class="text-3xl font-extrabold leading-tight">{props.title}</h1>
+      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h1 class="text-3xl font-extrabold leading-tight">{props.title}</h1>
+        <Show when={props.copyLink || props.freshness}>
+          <div class="flex shrink-0 items-center gap-3">
+            <Show when={props.freshness}>{(f) => <RecordFreshness record={f()} />}</Show>
+            <Show when={props.copyLink}>
+              <CopyLinkButton />
+            </Show>
+          </div>
+        </Show>
+      </div>
       <Show when={props.children}>
         <div class="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{props.children}</div>
       </Show>
     </div>
+  );
+}
+
+/** Copies the current page's address, without any search or filter parameters. */
+export function CopyLinkButton() {
+  const [copied, setCopied] = createSignal(false);
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      class="shrink-0"
+      onClick={async () => {
+        await navigator.clipboard.writeText(location.origin + location.pathname).catch(() => {});
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      {copied() ? 'Copied' : 'Copy link'}
+    </Button>
   );
 }
 
@@ -269,17 +314,5 @@ export function NotFoundPage() {
       </PageTitle>
       <a href="/">Go to the home page</a>
     </Container>
-  );
-}
-
-/** Footer of every record page: the same data as JSON, for scripts and AI agents. */
-export function DataLinks(props: { kind: string; id: string }) {
-  const url = () => `/data/${props.kind}/${encodeURIComponent(props.id)}.json`;
-  return (
-    <aside class="mt-10 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-      This record as <a href={`/${props.kind}/${encodeURIComponent(props.id)}.md`}>Markdown</a> or{' '}
-      <a href={url()}>JSON</a>. ID <code class="font-mono text-foreground">{props.id}</code> is stable and matches the
-      downloadable data. <a href="/developers">About the data</a>
-    </aside>
   );
 }

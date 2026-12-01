@@ -36,6 +36,8 @@ export const fetchLegislatureSummary = createServerFn({ method: 'GET' })
     const meta = await must(getMeta<Meta>());
     return {
       number: leg.number,
+      changed: leg.changed,
+      trackedSince: leg.trackedSince,
       counts: { bills: leg.bills.length, votes: leg.votes.length, members: leg.members.length },
       members: leg.members,
       recentVotes: leg.votes.slice(0, 10),
@@ -51,18 +53,35 @@ export const fetchBills = createServerFn({ method: 'GET' })
   .validator((d: ListInput & { subject?: string }) => d)
   .handler(async ({ data }) => {
     const leg = await must(getDoc<Legislature>('legislatures', data.legislature));
-    const subjects = new Map<string, number>();
-    for (const b of leg.bills) for (const s of b.subjects ?? []) subjects.set(s, (subjects.get(s) ?? 0) + 1);
+    const counts = new Map<string, number>();
+    for (const b of leg.bills) for (const s of b.subjects ?? []) counts.set(s, (counts.get(s) ?? 0) + 1);
+    const subjects = [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    // Subjects are stored in capitals; a hand-typed ?subject=education should still match.
+    const wanted = data.subject?.toLowerCase();
+    const subject = wanted ? (subjects.find((s) => s.name.toLowerCase() === wanted)?.name ?? null) : null;
     const rows = leg.bills.filter(
       (b) =>
         matches(data.q, b.number, b.title, ...(b.subjects ?? [])) &&
-        (!data.subject || b.subjects?.includes(data.subject)),
+        (!data.subject || (subject !== null && b.subjects?.includes(subject))),
     );
     return {
       ...paginate(rows, data.page ?? 1),
-      subjects: [...subjects.entries()].sort((a, b) => b[1] - a[1]).map(([s]) => s),
+      subjects,
+      subject,
+      suggestions: data.subject && !subject ? similarSubjects(data.subject, subjects) : [],
     };
   });
+
+/** Subjects sharing a word with an unknown subject name, most common first. */
+function similarSubjects(name: string, subjects: { name: string; count: number }[]): string[] {
+  const words = name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+  return subjects
+    .filter((s) => words.some((w) => s.name.toLowerCase().includes(w)))
+    .slice(0, 6)
+    .map((s) => s.name);
+}
 
 export const fetchVotes = createServerFn({ method: 'GET' })
   .validator((d: ListInput) => d)

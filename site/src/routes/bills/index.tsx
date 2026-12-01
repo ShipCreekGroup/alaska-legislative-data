@@ -2,9 +2,10 @@ import { createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
 import { Breadcrumbs, Container, PageTitle, Pager, SearchBox } from '~/components/site';
 import { BillsTable } from '~/components/lists';
+import { SubjectPicker } from '~/components/subjects';
 import { LegislatureSelect } from '~/components/legselect';
 import { fetchBills, fetchMeta } from '~/server/fns';
-import { fmt, legName, legYears, legFull } from '~/lib/format';
+import { fmt, legName, legYears, legFull, subjectName } from '~/lib/format';
 import { isVariant, seo } from '~/lib/seo';
 import { href, num, str } from '~/lib/search';
 
@@ -60,22 +61,31 @@ function BillsPage() {
           <LegislatureSelect value={d().legislature} options={d().options} />
         </SearchBox>
       </div>
-      <Show when={!s().subject && !s().q}>
-        <details class="mb-4 text-sm">
-          <summary class="cursor-pointer font-medium text-link">Browse by subject</summary>
-          <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-            <For each={d().list.subjects.slice(0, 80)}>
-              {(sub) => <a href={href('/bills', { legislature: s().legislature, subject: sub })}>{sub}</a>}
-            </For>
-          </div>
-        </details>
-      </Show>
-      <Show when={s().subject}>
+      <SubjectPicker
+        subjects={d().list.subjects}
+        active={d().list.subject}
+        link={(subject) => href('/bills', { legislature: s().legislature, q: s().q, subject })}
+      />
+      <Show when={s().subject && !d().list.subject}>
         <p class="mb-3 text-sm">
-          Subject: <b>{s().subject}</b> · <a href={href('/bills', { legislature: s().legislature, q: s().q })}>clear</a>
+          No subject called “{s().subject}” in the {legName(d().legislature)}.{' '}
+          <Show when={d().list.suggestions.length}>
+            Did you mean{' '}
+            <For each={d().list.suggestions}>
+              {(name, i) => (
+                <>
+                  {i() > 0 && ', '}
+                  <a href={href('/bills', { legislature: s().legislature, q: s().q, subject: name })}>
+                    {subjectName(name)}
+                  </a>
+                </>
+              )}
+            </For>
+            ?
+          </Show>
         </p>
       </Show>
-      <BillsTable bills={d().list.items} />
+      <BillsTable bills={d().list.items} legislature={d().legislature} />
       <Pager
         {...d().list}
         noun="bills"

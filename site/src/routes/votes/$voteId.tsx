@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, DataLinks, PageTitle, PartyBadge, Section, TallyBar } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, PartyBadge, Section, TallyBar } from '~/components/site';
 import { fetchVote } from '~/server/fns';
 import {
   CHOICE,
@@ -36,7 +36,8 @@ export const Route = createFileRoute('/votes/$voteId')({
       description: clip(summary(v)),
       path: `/votes/${encodeURIComponent(v.id)}`,
       crumbs: crumbsFor(v),
-      markdown: true,
+      record: true,
+      modified: v.changed ?? v.trackedSince,
       jsonLd: {
         '@type': 'WebPage',
         name: `Alaska ${chamberName(v.chamber)} roll-call vote ${v.number}, ${legName(v.legislature)}`,
@@ -63,6 +64,8 @@ function VotePage() {
     <Container>
       <Breadcrumbs crumbs={crumbsFor(v())} />
       <PageTitle
+        copyLink
+        freshness={v()}
         eyebrow={`${chamberName(v().chamber)} roll call ${v().number} · ${date(v().date)}`}
         title={
           <>
@@ -161,7 +164,6 @@ function VotePage() {
           </For>
         </div>
       </Section>
-      <DataLinks kind="votes" id={v().id} />
     </Container>
   );
 }

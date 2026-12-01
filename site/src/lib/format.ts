@@ -79,3 +79,39 @@ export const akleg = {
     `https://www.akleg.gov/basis/Member/Detail/${leg}?code=${encodeURIComponent(code)}`,
 };
 export const legFull = (n: number) => `${ordinal(n)} Alaska State Legislature`;
+
+const SMALL_WORDS = new Set(['of', 'and', 'the', 'to', 'in', 'on', 'for']);
+
+/** BASIS stores subjects in capitals ("FISH & GAME (FISH)"); pages show "Fish & Game (Fish)". */
+export function subjectName(s: string): string {
+  return s
+    .toLowerCase()
+    .split(' ')
+    .map((w, i) => (i > 0 && SMALL_WORDS.has(w) ? w : w.replace(/^(\(?)(\p{L})/u, (_, p, c) => p + c.toUpperCase())))
+    .join(' ');
+}
+
+const AK = 'America/Anchorage';
+
+/** "November 29, 2026" for a timestamp, in Alaska time. */
+export const akDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', { timeZone: AK, month: 'long', day: 'numeric', year: 'numeric' });
+
+/** "November 29, 2026, 1:57 AM AKST" for a timestamp. */
+export const akDateTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', {
+    timeZone: AK,
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+
+/** "Changed November 22, 2026", "Unchanged since November 21, 2026", or null with no history. */
+export function freshnessText(r: { changed: string | null; trackedSince: string | null }): string | null {
+  if (r.changed) return `Changed ${date(r.changed)}`;
+  if (r.trackedSince) return `Unchanged since ${date(r.trackedSince)}`;
+  return null;
+}

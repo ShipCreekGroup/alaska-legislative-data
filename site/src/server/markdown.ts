@@ -1,7 +1,7 @@
 // Markdown copies of record pages, for AI agents: the same facts as the HTML page with none of
 // the layout, at <page path>.md (or the page path with "Accept: text/markdown").
 // Unlike the HTML pages, lists are not paginated: a legislator's file has every vote they cast.
-import { getDoc, type Kind } from './store';
+import { getDoc, getMeta, type Kind } from './store';
 import {
   CHOICE,
   SITE_URL,
@@ -19,7 +19,7 @@ import {
 } from '~/lib/format';
 import { paths } from '~/lib/paths';
 import { billSummary, byParty, memberSummary, personSummary, versionSummary, voteSummary } from '~/lib/summaries';
-import type { Bill, BillVersion, Choice, Legislature, Member, Person, Vote } from '~/lib/types';
+import type { Bill, BillVersion, Choice, Freshness, Legislature, Member, Meta, Person, Vote } from '~/lib/types';
 
 const u = (path: string) => SITE_URL + path;
 const cell = (s: string | number | null | undefined) =>
@@ -281,7 +281,22 @@ const RENDER: Record<Kind, (doc: never) => string> = {
 
 export async function renderMarkdown(kind: Kind, id: string): Promise<string | null> {
   const doc = await getDoc<never>(kind, kind === 'legislatures' ? Number(id) : id);
-  return doc === null ? null : RENDER[kind](doc);
+  if (doc === null) return null;
+  const meta = await getMeta<Meta>();
+  return withFreshness(RENDER[kind](doc), doc, meta);
+}
+
+/** Adds when the record last changed and when the data was fetched to the header's fact list. */
+function withFreshness(md: string, r: Freshness, meta: Meta | null): string {
+  const lines = [
+    r.changed
+      ? `- Last changed: ${r.changed}`
+      : r.trackedSince
+        ? `- Unchanged since: ${r.trackedSince} (when change tracking began)`
+        : null,
+    meta ? `- Checked against akleg.gov: ${meta.fetched}` : null,
+  ].filter(Boolean);
+  return md.replace('\n- Web page: ', `\n${lines.join('\n')}\n- Web page: `);
 }
 
 /** Which record, if any, a request is asking for as Markdown. */

@@ -1,8 +1,10 @@
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouter } from '@tanstack/solid-router';
 import { HydrationScript } from 'solid-js/web';
-import { Suspense, onCleanup, onMount, type JSX } from 'solid-js';
+import { Show, Suspense, onCleanup, onMount, type JSX } from 'solid-js';
 import appCss from '~/styles.css?url';
 import { NotFoundPage, SiteFooter, SiteHeader } from '~/components/site';
+import { StaleNotice } from '~/components/freshness';
+import { fetchMeta } from '~/server/fns';
 import { SITE_NAME } from '~/lib/format';
 
 export const Route = createRootRoute({
@@ -23,6 +25,8 @@ export const Route = createRootRoute({
       { rel: 'sitemap', type: 'application/xml', href: '/sitemap.xml' },
     ],
   }),
+  // Every page shows how current the data is.
+  loader: () => fetchMeta(),
   shellComponent: RootDocument,
   component: RootComponent,
   notFoundComponent: NotFoundPage,
@@ -51,6 +55,7 @@ function RootComponent() {
 }
 
 function RootDocument(props: { children: JSX.Element }) {
+  const meta = Route.useLoaderData();
   return (
     <html lang="en">
       <head>
@@ -62,10 +67,11 @@ function RootDocument(props: { children: JSX.Element }) {
           Skip to content
         </a>
         <SiteHeader />
+        <Show when={meta()}>{(m) => <StaleNotice meta={m()} />}</Show>
         <div id="content">
           <Suspense>{props.children}</Suspense>
         </div>
-        <SiteFooter />
+        <SiteFooter meta={meta()} />
         <Scripts />
       </body>
     </html>

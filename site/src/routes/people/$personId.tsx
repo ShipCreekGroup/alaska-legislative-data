@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For } from 'solid-js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, DataLinks, PageTitle, PartyBadge, Section } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, PartyBadge, Section } from '~/components/site';
 import { fetchPerson } from '~/server/fns';
 import { chamberName, clip, fmt, legName, legYears, memberTitle, partyName } from '~/lib/format';
 import { personSummary as summary } from '~/lib/summaries';
@@ -24,7 +24,8 @@ export const Route = createFileRoute('/people/$personId')({
       description: clip(summary(p)),
       path: `/people/${encodeURIComponent(p.id)}`,
       crumbs: crumbsFor(p),
-      markdown: true,
+      record: true,
+      modified: p.changed ?? p.trackedSince,
       jsonLd: {
         '@type': 'Person',
         name: p.name,
@@ -41,7 +42,7 @@ export const Route = createFileRoute('/people/$personId')({
     return (
       <Container>
         <Breadcrumbs crumbs={crumbsFor(p())} />
-        <PageTitle eyebrow="Alaska legislator" title={p().name}>
+        <PageTitle copyLink freshness={p()} eyebrow="Alaska legislator" title={p().name}>
           {summary(p())}
         </PageTitle>
         <Section title="Terms">
@@ -82,7 +83,6 @@ export const Route = createFileRoute('/people/$personId')({
             </TableBody>
           </Table>
         </Section>
-        <DataLinks kind="people" id={p().id} />
       </Container>
     );
   },

@@ -16,13 +16,15 @@ export function seo(opts: {
   crumbs?: Crumb[];
   jsonLd?: object;
   noindex?: boolean;
-  /** Record pages also have a Markdown copy at <path>.md. */
-  markdown?: boolean;
+  /** Record pages also have a Markdown copy at <path>.md and a JSON copy at /data<path>.json. */
+  record?: boolean;
+  /** When the page's data last changed (YYYY-MM-DD), for the JSON-LD dateModified. */
+  modified?: string | null;
 }) {
   const url = SITE_URL + opts.path;
   const title = opts.path === '/' ? opts.title : `${opts.title} | ${SITE_NAME}`;
   const graph: object[] = [];
-  if (opts.jsonLd) graph.push({ ...opts.jsonLd, url });
+  if (opts.jsonLd) graph.push({ ...opts.jsonLd, url, ...(opts.modified ? { dateModified: opts.modified } : {}) });
   if (opts.crumbs?.length)
     graph.push({
       '@type': 'BreadcrumbList',
@@ -46,7 +48,12 @@ export function seo(opts: {
     ],
     links: [
       { rel: 'canonical', href: url },
-      ...(opts.markdown ? [{ rel: 'alternate', type: 'text/markdown', href: url + '.md' }] : []),
+      ...(opts.record
+        ? [
+            { rel: 'alternate', type: 'text/markdown', href: url + '.md' },
+            { rel: 'alternate', type: 'application/json', href: SITE_URL + '/data' + opts.path + '.json' },
+          ]
+        : []),
     ],
     scripts: graph.length
       ? [
