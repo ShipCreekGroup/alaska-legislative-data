@@ -6,6 +6,7 @@
 -- dates it was valid (ValidFrom inclusive, ValidTo exclusive; ValidTo NULL
 -- means current). X itself is a view of the current rows.
 -- IDs are text with a type prefix, eg 'bil_34th_HB0016' (see src/tables/ids.ts).
+-- `fetches` and `build` describe where the data came from and have no history.
 
 CREATE OR REPLACE TABLE people_history AS
 SELECT * FROM read_csv('people_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
@@ -53,6 +54,18 @@ SELECT * FROM read_csv('bill_versions_history.csv', header = true, delim = ',', 
   'BillVersionFullText': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
+-- When each legislature was last fetched from akleg.gov, as of the build's snapshot.
+CREATE OR REPLACE TABLE fetches AS
+SELECT * FROM read_csv('fetches.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+  'Legislature': 'INTEGER', 'FetchedAt': 'TIMESTAMPTZ', 'FetchDate': 'DATE'
+});
+
+-- One row: when the tables were built, as of which fetch date, and from which commit.
+CREATE OR REPLACE TABLE build AS
+SELECT * FROM read_csv('build.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+  'BuiltAt': 'TIMESTAMPTZ', 'SnapshotDate': 'DATE', 'Commit': 'VARCHAR'
+});
+
 -- NOT NULL constraints.
 ALTER TABLE people_history ALTER PersonId SET NOT NULL;
 ALTER TABLE people_history ALTER PersonFullName SET NOT NULL;
@@ -86,6 +99,11 @@ ALTER TABLE bills_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE votes_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE choices_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE billVersions_history ALTER ValidFrom SET NOT NULL;
+ALTER TABLE fetches ALTER Legislature SET NOT NULL;
+ALTER TABLE fetches ALTER FetchedAt SET NOT NULL;
+ALTER TABLE fetches ALTER FetchDate SET NOT NULL;
+ALTER TABLE build ALTER BuiltAt SET NOT NULL;
+ALTER TABLE build ALTER SnapshotDate SET NOT NULL;
 
 -- Current rows.
 CREATE OR REPLACE VIEW people AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM people_history WHERE ValidTo IS NULL;
@@ -108,3 +126,5 @@ COPY choices_history TO 'choices_history.parquet' (FORMAT parquet, COMPRESSION z
 COPY (FROM choices) TO 'choices.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY billVersions_history TO 'bill_versions_history.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY (FROM billVersions) TO 'bill_versions.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY fetches TO 'fetches.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY build TO 'build.parquet' (FORMAT parquet, COMPRESSION zstd);

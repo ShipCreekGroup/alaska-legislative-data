@@ -224,6 +224,8 @@ describe('fetch and build', () => {
       curated,
       outDir: out,
       logger: silent,
+      commit: 'abc123',
+      now: new Date('2026-04-05T13:00:00Z'),
     });
     assert.deepEqual(summary.dates, ['2026-04-01', '2026-04-02', '2026-04-03']);
     assert.equal(summary.builds, 2, 'day 3 had the same responses as day 2, so it was skipped');
@@ -272,13 +274,31 @@ describe('fetch and build', () => {
       ],
     );
 
+    // Days 2 and 3 fetched only legislature 34; the rest were last fetched on day 1.
+    const fetches = await read('fetches');
+    assert.equal(summary.fetches, 23);
+    assert.deepEqual(
+      fetches.map((f) => [f.Legislature, f.FetchDate]),
+      Array.from({ length: 23 }, (_, i) => [String(12 + i), i === 22 ? '2026-04-03' : '2026-04-01']),
+    );
+    for (const f of fetches) assert.equal(new Date(f.FetchedAt!).toISOString(), f.FetchedAt);
+    assert.deepEqual(await read('build'), [
+      { BuiltAt: '2026-04-05T13:00:00.000Z', SnapshotDate: '2026-04-03', Commit: 'abc123' },
+    ]);
+
     // As of day 1, from the same store.
     const day1 = join(dir, 'day1');
-    await build({ raw: new RawStore(store), curated, outDir: day1, date: '2026-04-01', logger: silent });
+    await build({ raw: new RawStore(store), curated, outDir: day1, date: '2026-04-01', logger: silent, commit: null });
     assert.deepEqual(
       (await readCsvAll(join(day1, 'bills.csv'))).map((b) => b.BillShortTitle),
       ['OLD TITLE', 'WITHDRAWN LATER'],
     );
+    assert.deepEqual(
+      (await readCsvAll(join(day1, 'fetches.csv'))).find((f) => f.Legislature === '34')?.FetchDate,
+      '2026-04-01',
+    );
+    const [day1Build] = await readCsvAll(join(day1, 'build.csv'));
+    assert.deepEqual([day1Build?.SnapshotDate, day1Build?.Commit], ['2026-04-01', null]);
 
     // Publishing copies the files and prunes old dated sets.
     await store.put('published/2026-02-01/bills.csv', new Uint8Array([1]));
@@ -288,6 +308,35 @@ describe('fetch and build', () => {
     const published = await store.list('published/');
     assert.ok(published.includes('published/2026-04-05/bills_history.csv'));
     assert.ok(published.includes('published/latest/choices.csv'));
+  });
+
+  it('finds when each legislature was last fetched', () => {
+    const e = (date: string, time: string, legislature: number | null) => ({
+      date,
+      time,
+      url: 'u',
+      query: null,
+      range: null,
+      status: 200,
+      hash: 'h',
+      legislature,
+    });
+    const index = new RawIndex([
+      e('2026-04-01', '2026-04-01T02:00:00Z', 33),
+      e('2026-04-01', '2026-04-01T02:05:00Z', 33),
+      e('2026-04-01', '2026-04-01T02:10:00Z', 34),
+      e('2026-04-02', '2026-04-02T02:00:00Z', 34),
+      e('2026-04-02', '2026-04-02T02:30:00Z', null),
+    ]);
+    assert.deepEqual(index.lastFetches(), [
+      { legislature: 33, date: '2026-04-01', time: '2026-04-01T02:05:00Z' },
+      { legislature: 34, date: '2026-04-02', time: '2026-04-02T02:00:00Z' },
+    ]);
+    assert.deepEqual(index.lastFetches('2026-04-01')[1], {
+      legislature: 34,
+      date: '2026-04-01',
+      time: '2026-04-01T02:10:00Z',
+    });
   });
 
   it('picks legislatures to fetch', () => {

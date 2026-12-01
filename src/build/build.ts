@@ -6,6 +6,11 @@
 // responses as of that date and compared with the versions so far (see
 // HistoryTable). A legislature whose responses didn't change that day is
 // skipped, since its tables can't have changed either.
+//
+// Two small tables describe the build itself: `fetches` (when each
+// legislature was last fetched) and `build` (when, as of which fetch date, and
+// from which commit).
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +26,7 @@ import {
   type Curated,
   type TableName,
 } from '../tables/index.ts';
+import { writeCsv } from './csv.ts';
 import { FIRST_VERSION_LEGISLATURE } from './fetch.ts';
 import { HistoryTable } from './history.ts';
 
@@ -31,7 +37,14 @@ export interface BuildOptions {
   /** Build as of this date (yyyy-mm-dd). Default: the latest fetch. */
   date?: string;
   logger?: Logger;
+  /** The git commit of the code, for the `build` table. Default: see `codeCommit()`. */
+  commit?: string | null;
+  /** For the `build` table's BuiltAt. Default: the current time. */
+  now?: Date;
 }
+
+export const FETCHES_COLUMNS = ['Legislature', 'FetchedAt', 'FetchDate'] as const;
+export const BUILD_COLUMNS = ['BuiltAt', 'SnapshotDate', 'Commit'] as const;
 
 export interface BuildSummary {
   /** Fetch dates the history covers. */
@@ -39,7 +52,23 @@ export interface BuildSummary {
   /** Legislature builds done (the rest were skipped as unchanged). */
   builds: number;
   rows: Record<TableName, { current: number; history: number }>;
+  /** Rows of the `fetches` table: one per legislature. */
+  fetches: number;
   warnings: string[];
+}
+
+/** The commit the code is at: `GITHUB_SHA` in GitHub Actions, else `git rev-parse HEAD`, else null. */
+export function codeCommit(): string | null {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: new URL('.', import.meta.url),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return null;
+  }
 }
 
 const quiet: Logger = { debug() {}, info: console.error, warn: console.error, error: console.error };
@@ -137,8 +166,21 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
     const rows = {} as BuildSummary['rows'];
     for (const [name, t] of Object.entries(tables) as Array<[TableName, HistoryTable]>)
       rows[name] = await t.write(opts.outDir);
+    const snapshot = dates.at(-1)!;
+    const fetches = await writeCsv(
+      join(opts.outDir, 'fetches.csv'),
+      FETCHES_COLUMNS,
+      index.lastFetches(snapshot).map((f) => ({ Legislature: f.legislature, FetchedAt: f.time, FetchDate: f.date })),
+    );
+    await writeCsv(join(opts.outDir, 'build.csv'), BUILD_COLUMNS, [
+      {
+        BuiltAt: (opts.now ?? new Date()).toISOString(),
+        SnapshotDate: snapshot,
+        Commit: opts.commit === undefined ? codeCommit() : opts.commit,
+      },
+    ]);
     for (const w of warnings) log.warn(w);
-    return { dates, builds, rows, warnings: [...warnings] };
+    return { dates, builds, rows, fetches, warnings: [...warnings] };
   } finally {
     for (const t of Object.values(tables)) t.close();
     rmSync(tmp, { recursive: true, force: true });
