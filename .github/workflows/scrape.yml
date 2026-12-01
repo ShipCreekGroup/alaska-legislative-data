@@ -90,3 +90,30 @@ jobs:
 
       - name: Publish as the only GitHub release
         run: scripts/release.sh export
+
+      # The website reads one JSON file per page from site/latest/ in the bucket.
+      - name: Write the website's data
+        run: |
+          pnpm --dir site install --frozen-lockfile
+          node site/scripts/extract.ts export/ak_leg.duckdb site-data
+
+      # The same database gives byte-identical files, so sync compares checksums and sends only the
+      # pages whose data changed. meta.json goes last: the site's edge cache is keyed on it, so
+      # pages switch to the new data only once every file is up.
+      - name: Upload the website's data to R2 (site/latest/)
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+        run: |
+          sudo apt-get install -y -qq rclone
+          test -s site-data/meta.json
+          dest="r2:$R2_BUCKET/site/latest"
+          # --max-delete stops a broken extract from emptying the site; ids are permanent, so
+          # real deletions are rare.
+          rclone sync site-data "$dest" --checksum --exclude meta.json --max-delete 500 \
+            --transfers 32 --fast-list --stats-one-line --stats-log-level NOTICE
+          rclone copyto site-data/meta.json "$dest/meta.json"

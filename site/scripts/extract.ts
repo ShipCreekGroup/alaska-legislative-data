@@ -4,7 +4,10 @@
 // File names are encodeURIComponent(id). The site reads these from disk (DATA_DIR) or from R2.
 //
 // Usage: node scripts/extract.ts <path/to/ak_leg.duckdb> <out dir>
-// When each legislature was last checked against akleg.gov comes from the database's `fetches` table.
+// When each legislature was last checked against akleg.gov comes from the database's `fetches` table
+// and goes only in meta.json; the site adds it to records when serving them. A record's file changes
+// only when its data does, and the same database always gives byte-identical files, so the nightly
+// upload can send just the changed files.
 import { DuckDBInstance } from '@duckdb/node-api';
 import { mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -160,24 +163,23 @@ await writeDocs(
     SELECT LegislatureNumber, list({id: BillId, number: BillNumber, title: BillShortTitle, statusDate: BillStatusDate,
       vetoed: BillVetoed, subjects: bsub.subjects, changed: CASE WHEN ch.d > ch.f THEN ch.d END}
       -- HB 2 before HB 10: by prefix, then numerically
-      ORDER BY trim(regexp_extract(BillNumber, '^[^0-9]*')), try_cast(regexp_extract(BillNumber, '[0-9]+') AS INTEGER), BillNumber) AS bills
+      ORDER BY trim(regexp_extract(BillNumber, '^[^0-9]*')), try_cast(regexp_extract(BillNumber, '[0-9]+') AS INTEGER), BillNumber, BillId) AS bills
     FROM bills LEFT JOIN bsub USING (BillId) LEFT JOIN ch_bill ch USING (BillId) GROUP BY 1),
   v AS (
     SELECT LegislatureNumber, list({id: VoteId, billId: BillId, billNumber: BillNumber, billTitle: BillShortTitle,
       date: VoteDate, chamber: VoteChamber, number: VoteNumber, title: VoteTitle, description: VoteDescription,
-      y: y, n: n, e: e, a: a, changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY VoteDate DESC, VoteNumber DESC) AS votes
+      y: y, n: n, e: e, a: a, changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY VoteDate DESC, VoteNumber DESC, VoteId DESC) AS votes
     FROM vsum LEFT JOIN ch_vote ch USING (VoteId) GROUP BY 1),
   m AS (
     SELECT LegislatureNumber, list({id: MemberId, personId: PersonId, name: PersonFullName, lastName: PersonLastName,
       chamber: MemberChamber, district: MemberDistrict, party: MemberParty, majority: MemberIsMajority, code: MemberCode,
-      changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY MemberChamber, PersonLastName) AS members
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END} ORDER BY MemberChamber, PersonLastName, MemberId) AS members
     FROM who LEFT JOIN ch_member ch USING (MemberId) GROUP BY 1),
   legs AS (SELECT DISTINCT LegislatureNumber FROM members UNION SELECT DISTINCT LegislatureNumber FROM bills)
   SELECT l.LegislatureNumber, to_json({number: l.LegislatureNumber, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
-      checked: ck.checked,
       bills: coalesce(b.bills, []), votes: coalesce(v.votes, []), members: coalesce(m.members, [])})::VARCHAR
   FROM legs l LEFT JOIN b USING (LegislatureNumber) LEFT JOIN v USING (LegislatureNumber) LEFT JOIN m USING (LegislatureNumber)
-    LEFT JOIN ch_leg ch USING (LegislatureNumber) LEFT JOIN checked ck USING (LegislatureNumber)
+    LEFT JOIN ch_leg ch USING (LegislatureNumber)
 `,
 );
 
@@ -188,18 +190,18 @@ await writeDocs(
   WITH ver AS (
     SELECT BillId, list({id: BillVersionId, letter: BillVersionLetter, title: BillVersionTitle, name: BillVersionName,
       introDate: BillVersionIntroDate, passedHouse: BillVersionPassedHouse, passedSenate: BillVersionPassedSenate,
-      pdfUrl: BillVersionPdfUrl, hasText: BillVersionFullText IS NOT NULL} ORDER BY BillVersionIntroDate, BillVersionLetter) AS versions
+      pdfUrl: BillVersionPdfUrl, hasText: BillVersionFullText IS NOT NULL} ORDER BY BillVersionIntroDate, BillVersionLetter, BillVersionId) AS versions
     FROM billVersions GROUP BY 1),
   vt AS (
     SELECT BillId, list({id: VoteId, date: VoteDate, chamber: VoteChamber, number: VoteNumber, title: VoteTitle,
       description: VoteDescription, amendment: amendment, subAmendment: subAmendment, y: y, n: n, e: e, a: a}
-      ORDER BY VoteDate, VoteNumber) AS votes
+      ORDER BY VoteDate, VoteNumber, VoteId) AS votes
     FROM vsum WHERE BillId IS NOT NULL GROUP BY 1)
   SELECT b.BillId, to_json({id: b.BillId, legislature: b.LegislatureNumber, number: b.BillNumber, name: b.BillName,
       title: b.BillShortTitle, statusDate: b.BillStatusDate, subjects: bs.subjects, vetoed: b.BillVetoed,
-      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
   FROM bills b LEFT JOIN bsub bs USING (BillId) LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
-    LEFT JOIN ch_bill ch USING (BillId) LEFT JOIN checked ck ON ck.LegislatureNumber = b.LegislatureNumber
+    LEFT JOIN ch_bill ch USING (BillId)
 `,
 );
 
@@ -211,9 +213,8 @@ await writeDocs(
       billNumber: b.BillNumber, billTitle: b.BillShortTitle, letter: bv.BillVersionLetter, title: bv.BillVersionTitle,
       name: bv.BillVersionName, introDate: bv.BillVersionIntroDate, passedHouse: bv.BillVersionPassedHouse,
       passedSenate: bv.BillVersionPassedSenate, workOrder: bv.BillVersionWorkOrder, pdfUrl: bv.BillVersionPdfUrl,
-      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, fullText: bv.BillVersionFullText})::VARCHAR
+      changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, fullText: bv.BillVersionFullText})::VARCHAR
   FROM billVersions bv JOIN bills b USING (BillId) LEFT JOIN ch_version ch USING (BillVersionId)
-    LEFT JOIN checked ck ON ck.LegislatureNumber = b.LegislatureNumber
 `,
 );
 
@@ -224,14 +225,13 @@ await writeDocs(
   WITH c AS (
     SELECT c.VoteId, list({memberId: w.MemberId, personId: w.PersonId, name: w.PersonFullName, lastName: w.PersonLastName,
       party: w.MemberParty, district: w.MemberDistrict, majority: w.MemberIsMajority, choice: c.Choice}
-      ORDER BY w.PersonLastName) AS choices
+      ORDER BY w.PersonLastName, w.MemberId) AS choices
     FROM choices c JOIN who w USING (MemberId) GROUP BY 1)
   SELECT v.VoteId, to_json({id: v.VoteId, legislature: v.LegislatureNumber, chamber: v.VoteChamber, number: v.VoteNumber,
       date: v.VoteDate, title: v.VoteTitle, description: v.VoteDescription, billId: v.BillId, billNumber: v.BillNumber,
       billTitle: v.BillShortTitle, amendment: v.amendment, subAmendment: v.subAmendment, amendmentId: v.amendmentId,
-      y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, checked: ck.checked, choices: coalesce(c.choices, [])})::VARCHAR
+      y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, choices: coalesce(c.choices, [])})::VARCHAR
   FROM vsum v LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
-    LEFT JOIN checked ck ON ck.LegislatureNumber = v.LegislatureNumber
 `,
 );
 
@@ -243,21 +243,20 @@ await writeDocs(
     SELECT c.MemberId,
       list({id: v.VoteId, date: v.VoteDate, number: v.VoteNumber, title: v.VoteTitle, billId: v.BillId,
         billNumber: v.BillNumber, billTitle: v.BillShortTitle, choice: c.Choice, y: v.y, n: v.n}
-        ORDER BY v.VoteDate DESC, v.VoteNumber DESC) AS votes,
+        ORDER BY v.VoteDate DESC, v.VoteNumber DESC, v.VoteId DESC) AS votes,
       count(*) FILTER (WHERE c.Choice = 'Y') AS y, count(*) FILTER (WHERE c.Choice = 'N') AS n,
       count(*) FILTER (WHERE c.Choice = 'E') AS e, count(*) FILTER (WHERE c.Choice = 'A') AS a
     FROM choices c JOIN vsum v USING (VoteId) GROUP BY 1),
   terms AS (
     SELECT PersonId, list({id: MemberId, legislature: LegislatureNumber, chamber: MemberChamber, district: MemberDistrict,
-      party: MemberParty} ORDER BY LegislatureNumber) AS terms
+      party: MemberParty} ORDER BY LegislatureNumber, MemberId) AS terms
     FROM who GROUP BY 1)
   SELECT w.MemberId, to_json({id: w.MemberId, legislature: w.LegislatureNumber, personId: w.PersonId, name: w.PersonFullName,
       firstName: w.PersonFirstName, lastName: w.PersonLastName, chamber: w.MemberChamber, district: w.MemberDistrict,
       party: w.MemberParty, majority: w.MemberIsMajority, code: w.MemberCode, otherTerms: t.terms,
       y: coalesce(c.y, 0), n: coalesce(c.n, 0), e: coalesce(c.e, 0), a: coalesce(c.a, 0), changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
-      checked: ck.checked, votes: coalesce(c.votes, [])})::VARCHAR
+      votes: coalesce(c.votes, [])})::VARCHAR
   FROM who w LEFT JOIN c USING (MemberId) LEFT JOIN terms t USING (PersonId) LEFT JOIN ch_member ch USING (MemberId)
-    LEFT JOIN checked ck ON ck.LegislatureNumber = w.LegislatureNumber
 `,
 );
 
@@ -272,7 +271,7 @@ await writeDocs(
   terms AS (
     SELECT w.PersonId, list({id: w.MemberId, legislature: w.LegislatureNumber, chamber: w.MemberChamber,
       district: w.MemberDistrict, party: w.MemberParty, majority: w.MemberIsMajority, code: w.MemberCode,
-      y: coalesce(per.y, 0), n: coalesce(per.n, 0), missed: coalesce(per.missed, 0)} ORDER BY w.LegislatureNumber, w.MemberChamber) AS terms
+      y: coalesce(per.y, 0), n: coalesce(per.n, 0), missed: coalesce(per.missed, 0)} ORDER BY w.LegislatureNumber, w.MemberChamber, w.MemberId) AS terms
     FROM who w LEFT JOIN per USING (MemberId) GROUP BY 1)
   SELECT p.PersonId, to_json({id: p.PersonId, name: p.PersonFullName, firstName: p.PersonFirstName, lastName: p.PersonLastName,
       middleName: p.PersonMiddleName, nickName: p.PersonNickName, suffix: p.PersonSuffix, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f,
@@ -285,7 +284,7 @@ await writeDocs(
 const people = await rows(`
   SELECT to_json(list({id: p.PersonId, name: p.PersonFullName, lastName: p.PersonLastName,
     first: (SELECT min(LegislatureNumber) FROM members m WHERE m.PersonId = p.PersonId),
-    last: (SELECT max(LegislatureNumber) FROM members m WHERE m.PersonId = p.PersonId)} ORDER BY p.PersonLastName, p.PersonFirstName))::VARCHAR
+    last: (SELECT max(LegislatureNumber) FROM members m WHERE m.PersonId = p.PersonId)} ORDER BY p.PersonLastName, p.PersonFirstName, p.PersonId))::VARCHAR
   FROM people p`);
 await writeFile(join(outDir, 'people', 'index.json'), String(people[0]![0]));
 

@@ -1,0 +1,16 @@
+VoteId,BillId,VoteNumber,VoteDate,VoteTitle,LegislatureNumber,VoteChamber,VoteDescription,VoteAmendmentNumber,VoteSubAmendmentNumber,VoteAmendmentId,ValidFrom,ValidTo
+vot_34th_H0001,,1,2025-01-21,"Representative Edgmon
+Speaker of the House",34,H,"",,,,2026-11-21,
+vot_34th_H0003,bil_34th_HR0001,3,2025-01-21,"HR 1
+Second Reading
+Final Passage",34,H,"",,,,2026-11-21,
+vot_34th_H0641,bil_34th_HB0001,641,2026-05-07,"CSHB 1(STA)
+Third Reading
+Final Passage",34,H,"",,,,2026-11-21,
+vot_34th_S0001,bil_34th_SR0001,1,2025-01-21,"SR 1
+Final Passage",34,S,"",,,,2026-11-21,
+vot_34th_S0003,,3,2025-01-21,"Shall Senator Stevens and Senator Yundt
+be ratified as members to the
+Select Committee on Legislative Ethics?",34,S,"",,,,2026-11-21,
+vot_34th_S0373,bil_34th_HB0001,373,2026-05-12,"CSHB 1(STA)
+Third Reading - Final Passage",34,S,"",,,,2026-11-21,

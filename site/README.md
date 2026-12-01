@@ -30,18 +30,25 @@ node scripts/extract.ts path/to/ak_leg.duckdb .data   # one JSON file per page, 
 pnpm dev                                              # http://localhost:3000
 ```
 
+`pnpm test` runs the extract tests.
+
 ## Deploy to Cloudflare
 
 Pages are rendered on request by a Cloudflare Worker that reads the JSON files from R2. Rendered
 pages are kept in Cloudflare's edge cache, keyed by the data's last-updated date, so each page is
 rendered at most once per nightly update (`src/start.ts`). Browsers keep pages for 5 minutes.
 
-1. Each night, after `ak_leg.duckdb` is built, run `scripts/extract.ts` and upload the output
-   folder to the R2 bucket under `site/latest/`. Pages show when their legislature was last
-   checked against akleg.gov, from the database's `fetches` table; the footer shows the latest
-   check. For databases built before that table existed, every legislature uses the file's
-   modification time.
-2. Put the bucket name in `wrangler.jsonc`.
+1. The nightly job (`.github/workflows/scrape.yml`) runs `scripts/extract.ts` on the new
+   `ak_leg.duckdb` and syncs the output to `site/latest/` in the `R2_BUCKET` bucket with
+   `rclone sync --checksum`, uploading `meta.json` last.
+   - The same database always gives byte-identical files, and a record's file changes only when
+     its data does, so a night with no new legislative activity uploads just `meta.json`.
+     `test/extract.test.ts` checks this on a slice of the 34th Legislature in `test/fixture`.
+   - When each legislature was last checked against akleg.gov comes from the database's `fetches`
+     table and lives only in `meta.json`; `src/server/store.ts` adds it to records as `checked`
+     when serving them. Databases built before that table existed use the file's modification
+     time for every legislature.
+2. Put the same bucket name in `wrangler.jsonc`.
 3. Build and deploy:
    ```bash
    NITRO_PRESET=cloudflare-module VITE_SITE_URL=https://<your domain> pnpm build

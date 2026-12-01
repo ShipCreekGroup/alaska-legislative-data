@@ -52,8 +52,18 @@ async function readJson<T>(path: string): Promise<T | null> {
   return doc;
 }
 
-export function getDoc<T>(kind: Kind, id: string | number): Promise<T | null> {
-  return readJson<T>(`${kind}/${encodeURIComponent(String(id))}.json`);
+/**
+ * A record's document, with `checked` (when its legislature was last checked against akleg.gov)
+ * added from meta.json. The files leave it out so that a record's file changes only when its data
+ * does; people span legislatures and get none.
+ */
+export async function getDoc<T>(kind: Kind, id: string | number): Promise<T | null> {
+  const doc = await readJson<Record<string, unknown>>(`${kind}/${encodeURIComponent(String(id))}.json`);
+  if (!doc || kind === 'people') return doc as T | null;
+  const leg = kind === 'legislatures' ? doc.number : doc.legislature;
+  const meta = await getMeta<{ legislatures: { number: number; checked: string | null }[] }>();
+  const checked = meta?.legislatures.find((l) => l.number === leg)?.checked ?? null;
+  return { ...doc, checked } as T;
 }
 export function getMeta<T>(): Promise<T | null> {
   return readJson<T>('meta.json');
