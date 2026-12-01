@@ -76,6 +76,10 @@ describe('MCP worker', { timeout: 120_000 }, () => {
     const refused = await call('DROP TABLE bills_history');
     assert.equal(refused.isError, true);
     assert.match(refused.content[0]!.text, /read-only/);
+    // D1 runs every statement in a query, so a second one must never reach it.
+    for (const sql of ['SELECT 1; DROP TABLE bills_history', 'SELECT 1) ; DELETE FROM bills_history; SELECT (1']) {
+      assert.equal((await call(sql)).isError, true, sql);
+    }
     const after = JSON.parse((await call('SELECT count(*) AS n FROM bills')).content[0]!.text);
     assert.deepEqual(after.rows, [[5]]);
   });

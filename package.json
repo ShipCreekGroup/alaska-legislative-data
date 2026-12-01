@@ -41,7 +41,7 @@
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "node --test 'test/**/*.test.ts'",
+    "test": "node --test 'test/**/*.test.ts' 'mcp/**/*.test.ts'",
     "test:live": "LIVE=1 node --test test/contract.test.ts",
     "prepublishOnly": "pnpm gen && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
