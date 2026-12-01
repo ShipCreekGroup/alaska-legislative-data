@@ -1,0 +1,27 @@
+VoteId,BillId,VoteNumber,VoteDate,VoteTitle,LegislatureNumber,VoteChamber,VoteDescription,VoteAmendmentNumber,VoteSubAmendmentNumber,VoteAmendmentId,ValidFrom,ValidTo
+vot_34th_H0201,bil_34th_HB0016,201,2025-04-25,"CSHB 16(STA)
+Second Reading
+Amendment No. 1",34,H,"",1,,amd_34th_HB0016_H001,2026-11-21,
+vot_34th_H0202,bil_34th_HB0016,202,2025-04-25,"CSHB 16(STA)
+Second Reading
+Amendment No. 2",34,H,"",2,,amd_34th_HB0016_H002,2026-11-21,
+vot_34th_H0203,bil_34th_HB0016,203,2025-04-25,"CSHB 16(STA)
+Second Reading
+Amendment No. 3",34,H,"",3,,amd_34th_HB0016_H003,2026-11-21,
+vot_34th_H0235,bil_34th_HB0010,235,2025-05-05,"HB 10
+Second Reading
+Amendment No. 1",34,H,"",1,,amd_34th_HB0010_H001,2026-11-21,
+vot_34th_H0240,bil_34th_HB0010,240,2025-05-07,"HB 10 am(efd add)
+Third Reading
+Final Passage",34,H,"",,,,2026-11-21,
+vot_34th_H0241,bil_34th_HB0010,241,2025-05-07,"HB 10 am(efd add)
+Third Reading
+Effective Date",34,H,"",,,,2026-11-21,
+vot_34th_H0411,bil_34th_HB0176,411,2026-02-06,"HB 176
+Third Reading
+Final Passage",34,H,"",,,,2026-11-21,
+vot_34th_H0768,bil_34th_HB0176,768,2026-05-17,"SCS HB 176(EDC)
+Concur",34,H,"",,,,2026-11-21,
+vot_34th_S0423,bil_34th_HB0176,423,2026-05-17,"SCS HB 176(EDC)
+Third Reading - Final Passage
+Effective Date(s)",34,S,"",,,,2026-11-21,
