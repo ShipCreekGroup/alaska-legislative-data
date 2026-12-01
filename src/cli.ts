@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from './build/build.ts';
 import { readCsvAll } from './build/csv.ts';
-import { writeD1Sql } from './build/d1.ts';
 import { fetchRaw } from './build/fetch.ts';
 import { publish } from './build/publish.ts';
 import { createBasis, type Endpoint, type Logger } from './client.ts';
@@ -33,11 +32,6 @@ Commands:
 
   publish           Copy DIR to published/<date>/ and published/latest/ in the store,
                     and delete dated sets older than 30 days
-    --dir DIR         Default: export
-
-  d1-sql [OUT]      Write the SQL that loads DIR's history CSVs into Cloudflare D1, for
-                    the MCP server (default OUT: d1.sql). Load it with
-                    wrangler d1 execute alaska-legislature --remote --file OUT
     --dir DIR         Default: export
 
   Options for fetch, build and publish:
@@ -151,16 +145,6 @@ async function main(argv: string[]): Promise<number> {
         `${summary.warnings.length} warnings`,
       );
     }
-    return 0;
-  }
-
-  if (command === 'd1-sql') {
-    const out = rest[0] ?? 'd1.sql';
-    const summary = await writeD1Sql(values.dir!, out);
-    logger.info(
-      `Wrote ${out}: ${summary.statements} statements, ${(summary.bytes / 1e6).toFixed(1)} MB.`,
-      JSON.stringify(summary.rows),
-    );
     return 0;
   }
 
