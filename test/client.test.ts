@@ -94,6 +94,27 @@ describe('errors', () => {
     assert.equal(fetch.calls.length, 2);
   });
 
+  it('keeps retrying for outageRetryMs, waiting at most a minute between tries', async () => {
+    const fetch = fakeFetch((_u, _i, n) => (n <= 10 ? response('down', 526) : response(fixture('committees.json'))));
+    const waits: number[] = [];
+    const basis = createBasis({
+      fetch,
+      sleep: async (ms) => void waits.push(ms),
+      logger: silent,
+      outageRetryMs: 10 * 60_000,
+    });
+    assert.equal((await basis.committees.list()).length, 5);
+    assert.deepEqual(waits, [500, 1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+  });
+
+  it('gives up once outageRetryMs has been spent', async () => {
+    const fetch = fakeFetch(() => response('down', 526));
+    const waits: number[] = [];
+    const basis = createBasis({ fetch, sleep: async (ms) => void waits.push(ms), logger: silent, outageRetryMs: 5000 });
+    await assert.rejects(basis.bills.list(), (e: BasisError) => e.status === 526);
+    assert.deepEqual(waits, [500, 1000, 2000, 1500]);
+  });
+
   it('retries network errors', async () => {
     const fetch = fakeFetch((_u, _i, n) => {
       if (n === 1) throw new TypeError('fetch failed');

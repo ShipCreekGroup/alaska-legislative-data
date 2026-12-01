@@ -54,6 +54,7 @@ Common options:
   --validate        Check every response against the schema and log mismatches (needs zod)
   --verbose         Log every request
   --concurrency N   Maximum requests in flight (default 5)
+  --outage-wait M   Keep retrying server errors for up to M minutes before giving up (default 0)
 `;
 
 const ENDPOINTS = ['bills', 'committees', 'meetings', 'members', 'sessions'];
@@ -81,6 +82,7 @@ async function main(argv: string[]): Promise<number> {
       validate: { type: 'boolean', default: false },
       verbose: { type: 'boolean', default: false },
       concurrency: { type: 'string' },
+      'outage-wait': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -99,6 +101,7 @@ async function main(argv: string[]): Promise<number> {
     logger,
     validate: values.validate ? (await import('./zod.ts')).validate : undefined,
     maxConcurrency: values.concurrency ? Number(values.concurrency) : undefined,
+    outageRetryMs: values['outage-wait'] ? Number(values['outage-wait']) * 60_000 : undefined,
   });
 
   if (command === 'fetch' || command === 'build' || command === 'publish') {

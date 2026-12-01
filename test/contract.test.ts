@@ -8,7 +8,11 @@ import { describeErrors, validator } from './validate.ts';
 
 const live = process.env.LIVE === '1';
 const leg = currentLegislature();
-const basis = createBasis({ maxConcurrency: 3 });
+// CI sets AKLEG_OUTAGE_WAIT_MINUTES so a brief outage of the Legislature's site doesn't fail the run.
+const basis = createBasis({
+  maxConcurrency: 3,
+  outageRetryMs: Number(process.env.AKLEG_OUTAGE_WAIT_MINUTES ?? 0) * 60_000,
+});
 
 const RESPONSE_TYPE: Record<Endpoint, string> = {
   bills: 'BillsResponse',

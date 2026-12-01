@@ -35,6 +35,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:live
+        env:
+          AKLEG_OUTAGE_WAIT_MINUTES: 30
 
   nightly:
     name: Fetch, build and publish
@@ -68,7 +70,8 @@ jobs:
           REFETCH: ${{ inputs.refetch == 'always' && 'always' || 'as-needed' }}
         # exec, so a cancel signals node directly and it can save its progress.
         run: |
-          args=(--store r2 --refetch "$REFETCH")
+          # Ride out short outages of akleg.gov instead of failing the night's fetch.
+          args=(--store r2 --refetch "$REFETCH" --outage-wait 30)
           legs="${LEGISLATURES// /}"
           if [ "$legs" = all ]; then args+=(--all)
           elif [ -n "$legs" ]; then args+=(--legislatures "$legs")

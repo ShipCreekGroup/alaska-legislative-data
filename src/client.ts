@@ -50,6 +50,13 @@ export interface ClientOptions {
    * server's Retry-After time or 15s, 30s, 60s, ... up to 5 minutes.
    */
   maxRateLimitAttempts?: number;
+  /**
+   * Keep retrying network errors, 5xx responses and server faults for this long
+   * (total time spent waiting, in ms) after `maxAttempts` runs out, waiting up to
+   * a minute between tries. For unattended jobs that should ride out an outage of
+   * the Legislature's site. Default 0: give up after `maxAttempts`.
+   */
+  outageRetryMs?: number;
   /** Used between retries. Defaults to setTimeout, or no wait where that doesn't exist. */
   sleep?: (ms: number) => Promise<void>;
   /** Defaults to warnings and errors on `console`. */
@@ -356,6 +363,7 @@ export function createBasis(options: ClientOptions = {}): Basis {
   const maxConcurrency = options.maxConcurrency ?? 5;
   const maxAttempts = options.maxAttempts ?? 4;
   const maxRateLimitAttempts = options.maxRateLimitAttempts ?? 8;
+  const outageRetryMs = options.outageRetryMs ?? 0;
   const sleep = options.sleep ?? defaultSleep;
   const logger = options.logger ?? consoleLogger;
   const extraHeaders = options.headers ?? {};
@@ -398,6 +406,7 @@ export function createBasis(options: ClientOptions = {}): Basis {
   const withRetries = async <T>(url: string, attempt: () => Promise<T>): Promise<T> => {
     let failures = 0;
     let rateLimited = 0;
+    let waited = 0; // ms spent waiting between failed attempts, not counting 429 pauses
     for (;;) {
       try {
         return await attempt();
@@ -416,10 +425,14 @@ export function createBasis(options: ClientOptions = {}): Basis {
           continue; // send() waits out the pause
         }
         failures++;
-        if (failures >= maxAttempts) throw e;
-        const wait = 500 * 2 ** (failures - 1);
-        logger.warn(`Retrying ${url} in ${wait}ms (attempt ${failures + 1}/${maxAttempts}): ${String(e)}`);
+        if (failures >= maxAttempts && waited >= outageRetryMs) throw e;
+        let wait = Math.min(500 * 2 ** (failures - 1), 60_000);
+        if (failures >= maxAttempts) wait = Math.min(wait, outageRetryMs - waited);
+        const of =
+          failures < maxAttempts ? `/${maxAttempts}` : `, ${Math.round((outageRetryMs - waited) / 1000)}s left`;
+        logger.warn(`Retrying ${url} in ${wait}ms (attempt ${failures + 1}${of}): ${String(e)}`);
         await sleep(wait);
+        waited += wait;
       }
     }
   };
