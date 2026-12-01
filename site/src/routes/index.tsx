@@ -4,7 +4,7 @@ import { buttonVariants } from '~/components/ui/button';
 import { Section } from '~/components/site';
 import { VoteCards } from '~/components/lists';
 import { fetchLegislatureSummary, fetchMeta } from '~/server/fns';
-import { akDate, date, fmt, legName, legYears } from '~/lib/format';
+import { akDate, fmt, legName, legYears } from '~/lib/format';
 import { seo } from '~/lib/seo';
 
 export const Route = createFileRoute('/')({
