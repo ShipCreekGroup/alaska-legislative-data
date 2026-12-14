@@ -22,5 +22,7 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm --dir site install --frozen-lockfile
+      # The build generates src/routeTree.gen.ts, which typecheck needs.
+      - run: pnpm --dir site build
       - run: pnpm --dir site typecheck
       - run: pnpm --dir site test
