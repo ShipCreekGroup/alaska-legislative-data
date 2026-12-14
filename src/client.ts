@@ -50,6 +50,12 @@ export interface ClientOptions {
    * server's Retry-After time or 15s, 30s, 60s, ... up to 5 minutes.
    */
   maxRateLimitAttempts?: number;
+  /**
+   * Attempts per request when a bot check blocks it (see `BasisError.isBlocked`). Default 4.
+   * Like a 429, each block pauses every request: 1 minute, then 2, 4, ...
+   * up to 5 minutes. These blocks have so far cleared up on their own.
+   */
+  maxBlockedAttempts?: number;
   /** Used between retries. Defaults to setTimeout, or no wait where that doesn't exist. */
   sleep?: (ms: number) => Promise<void>;
   /** Defaults to warnings and errors on `console`. */
@@ -230,6 +236,13 @@ export class BasisError extends Error {
     this.body = body;
     if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
+  /**
+   * True when a bot check (Cloudflare's "Just a moment..." page, HTTP 403)
+   * answered instead of the API. Such a response says nothing about the data.
+   */
+  get isBlocked(): boolean {
+    return isBlockedResponse(this.status, this.body);
+  }
   /** True when the server says the requested legislature has no data, eg legislatures before the 10th. */
   get isDataUnavailable(): boolean {
     return this.faults.some((f) => /Invalid Session Number/i.test(f.Description));
@@ -356,6 +369,7 @@ export function createBasis(options: ClientOptions = {}): Basis {
   const maxConcurrency = options.maxConcurrency ?? 5;
   const maxAttempts = options.maxAttempts ?? 4;
   const maxRateLimitAttempts = options.maxRateLimitAttempts ?? 8;
+  const maxBlockedAttempts = options.maxBlockedAttempts ?? 4;
   const sleep = options.sleep ?? defaultSleep;
   const logger = options.logger ?? consoleLogger;
   const extraHeaders = options.headers ?? {};
@@ -398,6 +412,7 @@ export function createBasis(options: ClientOptions = {}): Basis {
   const withRetries = async <T>(url: string, attempt: () => Promise<T>): Promise<T> => {
     let failures = 0;
     let rateLimited = 0;
+    let blocked = 0;
     for (;;) {
       try {
         return await attempt();
@@ -414,6 +429,22 @@ export function createBasis(options: ClientOptions = {}): Basis {
             logger.warn(`Rate limited (HTTP 429); pausing all requests for ${Math.round(wait / 1000)}s`);
           }
           continue; // send() waits out the pause
+        }
+        if (e instanceof BasisError && e.isBlocked) {
+          blocked++;
+          if (blocked >= maxBlockedAttempts) {
+            e.message = `${e.message}: blocked by akleg.gov's bot check (Cloudflare) ${blocked} times in a row`;
+            throw e;
+          }
+          const wait = Math.min(60_000 * 2 ** (blocked - 1), 300_000);
+          const until = Date.now() + wait;
+          if (until > pausedUntil) {
+            pausedUntil = until;
+            logger.warn(
+              `Blocked by akleg.gov's bot check (HTTP 403); pausing all requests for ${Math.round(wait / 1000)}s`,
+            );
+          }
+          continue;
         }
         failures++;
         if (failures >= maxAttempts) throw e;
@@ -530,7 +561,7 @@ export function createBasis(options: ClientOptions = {}): Basis {
 function isRetryable(e: unknown): boolean {
   if (e instanceof BasisError) {
     if (e.isDataUnavailable) return false;
-    if (e.status >= 500 || e.status === 429) return true;
+    if (e.status >= 500 || e.status === 429 || e.isBlocked) return true;
     // Under load the server sometimes answers a valid query with one of these; a retry usually works.
     return e.faults.some((f) => f.Code === 'FaultException' || f.Code === 'XmlSchemaValidationException');
   }
@@ -540,6 +571,14 @@ function isRetryable(e: unknown): boolean {
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * A bot check's answer rather than the API's: the API itself never answers 403,
+ * so any 403 counts, as does a Cloudflare challenge page with another status.
+ */
+export function isBlockedResponse(status: number, body: string): boolean {
+  return status === 403 || (status >= 400 && /_cf_chl_opt|challenges\.cloudflare\.com/.test(body));
+}
 
 /** The Retry-After header in ms: either a number of seconds or an HTTP date. */
 function retryAfter(res: FetchResponse): number | undefined {
