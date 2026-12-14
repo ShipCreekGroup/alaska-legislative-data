@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import type { FetchFn, FetchInit, FetchResponse } from '../client.ts';
+import { isBlockedResponse, type FetchFn, type FetchInit, type FetchResponse } from '../client.ts';
 import { sha256Hex, type BlobStore } from './blob.ts';
 
 export interface LogEntry {
@@ -145,14 +145,17 @@ export class RawStore {
 
   /**
    * Wraps a fetch so every GET response below 500 is stored, and its log entry
-   * pushed to `sink`. Server errors and "too many requests" (429) aren't
-   * recorded: the client retries them.
+   * pushed to `sink`. Server errors, "too many requests" (429) and bot-check
+   * pages (403) aren't recorded: they say nothing about the data, and the
+   * client retries them.
    */
   recordingFetch(inner: FetchFn, sink: LogEntry[], date: string): FetchFn {
     return async (url, init) => {
       const res = await inner(url, init);
       if (init.method !== 'GET' || res.status >= 500 || res.status === 429) return res;
       const body = await res.text();
+      if (isBlockedResponse(res.status, body))
+        return { status: res.status, headers: res.headers, text: async () => body };
       const hash = await this.putBody(body);
       sink.push({
         date,
@@ -191,7 +194,10 @@ export class NotInStoreError extends Error {
 export class RawIndex {
   readonly entries: LogEntry[];
   constructor(entries: LogEntry[]) {
-    this.entries = entries;
+    // Bot-check pages (HTTP 403) recorded before they were filtered out, eg
+    // on 2026-12-10, aren't answers from the API: leave them out, as if the
+    // request was never made.
+    this.entries = entries.filter((e) => e.status !== 403);
   }
 
   /** Fetch run dates, oldest first. */

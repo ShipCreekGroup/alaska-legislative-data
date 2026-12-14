@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createBasis } from '../src/client.ts';
 import { FileStore, R2Store, sha256Hex, signV4 } from '../src/store/blob.ts';
-import { NotInStoreError, RawIndex, RawStore, replayFetch, type LogEntry } from '../src/store/raw.ts';
+import { NotInStoreError, RawIndex, RawStore, replayFetch, requestKey, type LogEntry } from '../src/store/raw.ts';
 import { fakeFetch, fixture, response, silent } from './helpers.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'akleg-store-'));
@@ -115,6 +115,31 @@ describe('RawStore', () => {
     const replay = createBasis({ fetch: replayFetch(again, index.view('2026-01-01')), maxAttempts: 1 });
     assert.equal((await replay.members.list({ session: 34, query: { members: { code: 'FRB' } } })).length, 5);
     await assert.rejects(replay.members.list({ session: 33 }), NotInStoreError);
+  });
+
+  it("doesn't record bot-check pages, and ignores ones recorded earlier", async () => {
+    const dir = tmp();
+    const raw = new RawStore(new FileStore(join(dir, 'store')));
+    const challenge = '<html><title>Just a moment...</title><script>window._cf_chl_opt = {}</script></html>';
+    const live = fakeFetch((_u, _i, n) => (n === 1 ? response(challenge, 403) : response(fixture('members.json'))));
+    const sink: LogEntry[] = [];
+    const basis = createBasis({
+      fetch: raw.recordingFetch(live, sink, '2026-01-02'),
+      sleep: async () => {},
+      logger: silent,
+    });
+    assert.equal((await basis.members.list({ session: 34 })).length, 5);
+    assert.equal(live.calls.length, 2);
+    assert.deepEqual(
+      sink.map((e) => e.status),
+      [200],
+    );
+
+    // A 403 already in the log (as on 2026-12-10) is left out of the index.
+    const blocked: LogEntry = { ...sink[0]!, date: '2026-01-01', status: 403, hash: sha256Hex(challenge) };
+    const index = new RawIndex([blocked, ...sink]);
+    assert.deepEqual(index.dates(), ['2026-01-02']);
+    assert.equal(index.view('2026-01-01').get(requestKey(sink[0]!))?.status, 200);
   });
 
   it('picks the latest response on or before a date, else the earliest', () => {

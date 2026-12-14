@@ -235,6 +235,30 @@ describe('helpers', () => {
 });
 
 describe('rate limiting', () => {
+  it('pauses on a bot check (HTTP 403), then gives up after maxBlockedAttempts', async () => {
+    const challenge = '<html><title>Just a moment...</title><script>window._cf_chl_opt = {}</script></html>';
+    const fetch = fakeFetch(() => response(challenge, 403));
+    const waits: number[] = [];
+    const basis = createBasis({
+      fetch,
+      sleep: async (ms) => void waits.push(ms),
+      logger: silent,
+      maxBlockedAttempts: 3,
+    });
+    await assert.rejects(basis.committees.list(), (e: BasisError) => e.isBlocked && /bot check/.test(e.message));
+    assert.equal(fetch.calls.length, 3);
+    assert.deepEqual(
+      waits.map((w) => Math.round(w / 1000)),
+      [60, 120],
+    );
+  });
+
+  it('carries on once a bot check clears', async () => {
+    const fetch = fakeFetch((_u, _i, n) => (n === 1 ? response('blocked', 403) : response(fixture('committees.json'))));
+    const basis = createBasis({ fetch, sleep: async () => {}, logger: silent });
+    assert.equal((await basis.committees.list()).length, 5);
+  });
+
   it('pauses on HTTP 429, honoring Retry-After', async () => {
     const fetch = fakeFetch((_u, _i, n) =>
       n === 1 ? response('slow down', 429, { 'Retry-After': '40' }) : response(fixture('committees.json')),
