@@ -90,3 +90,45 @@ jobs:
 
       - name: Publish as the only GitHub release
         run: scripts/release.sh export
+
+      # The website reads one JSON file per page from site/latest/ in the bucket.
+      - name: Write the website's data
+        run: |
+          pnpm --dir site install --frozen-lockfile
+          node site/scripts/extract.ts export/ak_leg.duckdb site-data
+
+      # A pinned release: the upload below was tested against this version.
+      - name: Install rclone
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/rclone.zip" https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-amd64.zip
+          unzip -q -j "$RUNNER_TEMP/rclone.zip" '*/rclone' -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The same database gives byte-identical files, so sync compares checksums and sends only the
+      # pages whose data changed. meta.json goes last: the site's edge cache is keyed on it, so
+      # pages switch to the new data only once every file is up.
+      - name: Upload the website's data to R2 (site/latest/)
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+        run: |
+          test -s site-data/meta.json
+          dest="r2:$R2_BUCKET/site/latest"
+          # Ids are permanent, so real deletions are rare. Refuse a sync that would delete many
+          # pages: a broken extract would otherwise take them off the site. (rclone's --max-delete
+          # deletes up to the limit before it stops, so it can't do this.)
+          gone=$(LC_ALL=C comm -13 \
+            <(cd site-data && find . -type f | sed 's|^\./||' | LC_ALL=C sort) \
+            <(rclone lsf -R --files-only --fast-list "$dest" | LC_ALL=C sort) | grep -cvx meta.json || true)
+          echo "$gone files to delete"
+          if [ "$gone" -gt 500 ]; then
+            echo "::error::Refusing to delete $gone files from $dest; check the extract."
+            exit 1
+          fi
+          rclone sync site-data "$dest" --checksum --exclude meta.json \
+            --transfers 32 --fast-list --stats-one-line --stats-log-level NOTICE
+          rclone copyto site-data/meta.json "$dest/meta.json"

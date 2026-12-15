@@ -9,6 +9,7 @@
     "index.html",
     "schema/basis.schema.json",
     "src/**/*.gen.ts",
-    "pnpm-lock.yaml"
+    "pnpm-lock.yaml",
+    "site/wrangler.jsonc"
   ]
 }
