@@ -1,12 +1,18 @@
 -- Packs the CSVs written by `akleg build` into one DuckDB file, and writes
--- each table as Parquet too. Run from the export directory:
---   cd export && duckdb ak_leg.duckdb < ../scripts/build-duckdb.sql
+-- each table as Parquet too. Run from the export directory, with no database argument
+-- (the script opens ak_leg.duckdb itself):
+--   cd export && duckdb < ../scripts/build-duckdb.sql
 --
 -- Each table X is stored as X_history: every version of every row, with the
 -- dates it was valid (ValidFrom inclusive, ValidTo exclusive; ValidTo NULL
 -- means current). X itself is a view of the current rows.
 -- IDs are text with a type prefix, eg 'bil_34th_HB0016' (see src/tables/ids.ts).
 -- `fetches` and `build` describe where the data came from and have no history.
+
+-- Written in the DuckDB 1.4 storage format, so people still on DuckDB 1.4 or later (Python,
+-- R, the CLI) can open the file. Without this, DuckDB 2 writes a file only DuckDB 2 can read.
+ATTACH 'ak_leg.duckdb' AS ak_leg (STORAGE_VERSION 'v1.4.0');
+USE ak_leg;
 
 CREATE OR REPLACE TABLE people_history AS
 SELECT * FROM read_csv('people_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
