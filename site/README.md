@@ -38,21 +38,39 @@ Pages are rendered on request by a Cloudflare Worker that reads the JSON files f
 pages are kept in Cloudflare's edge cache, keyed by the data's last-updated date, so each page is
 rendered at most once per nightly update (`src/start.ts`). Browsers keep pages for 5 minutes.
 
-1. The nightly job (`.github/workflows/scrape.yml`) runs `scripts/extract.ts` on the new
-   `ak_leg.duckdb` and syncs the output to `site/latest/` in the `R2_BUCKET` bucket with
-   `rclone sync --checksum`, uploading `meta.json` last.
-   - The same database always gives byte-identical files, and a record's file changes only when
-     its data does, so a night with no new legislative activity uploads just `meta.json`.
-     `test/extract.test.ts` checks this on a slice of the 34th Legislature in `test/fixture`.
-   - When each legislature was last checked against akleg.gov comes from the database's `fetches`
-     table and lives only in `meta.json`; `src/server/store.ts` adds it to records as `checked`
-     when serving them. Databases built before that table existed use the file's modification
-     time for every legislature.
-2. Put the same bucket name in `wrangler.jsonc`.
-3. Build and deploy:
-   ```bash
-   NITRO_PRESET=cloudflare-module VITE_SITE_URL=https://<your domain> pnpm build
-   npx wrangler deploy
-   ```
+### Data
 
-`VITE_SITE_URL` is used for canonical links, sitemaps and structured data.
+The nightly job (`.github/workflows/scrape.yml`) runs `scripts/extract.ts` on the new
+`ak_leg.duckdb` and syncs the output to `site/latest/` in the `R2_BUCKET` bucket with
+`rclone sync --checksum`, uploading `meta.json` last.
+
+- The same database always gives byte-identical files, and a record's file changes only when its
+  data does, so a night with no new legislative activity uploads just `meta.json`.
+  `test/extract.test.ts` checks this on a slice of the 34th Legislature in `test/fixture`.
+- The job refuses to sync if it would delete more than 500 files, since a broken extract would
+  otherwise take those pages off the site. Ids are permanent, so real deletions are rare.
+- When each legislature was last checked against akleg.gov comes from the database's `fetches`
+  table and lives only in `meta.json`; `src/server/store.ts` adds it to records as `checked` when
+  serving them. Databases built before that table existed use the file's modification time for
+  every legislature.
+
+### Code
+
+`.github/workflows/deploy-site.yml` deploys the Worker when `site/` changes on `main`, or when run
+by hand. It needs, in the repository's Actions settings:
+
+- `CLOUDFLARE_ACCOUNT_ID` (variable): the account that holds the bucket.
+- `CLOUDFLARE_API_TOKEN` (secret): a token with the "Edit Cloudflare Workers" permissions.
+- `SITE_URL` (variable): the address the site is served at, such as
+  `https://akleg-site.<subdomain>.workers.dev`. Canonical links, sitemaps and structured data use it.
+
+To deploy by hand, sign in to that account with `pnpm exec wrangler login`, then:
+
+```bash
+VITE_SITE_URL=https://<site address> pnpm deploy:worker
+```
+
+`pnpm preview:worker` builds the Worker and runs it locally with `wrangler dev`. Its R2 bucket is a
+local simulation, empty until you add files with
+`pnpm exec wrangler r2 object put alaska-legislative-data/site/latest/<path> --file <file> --local`;
+a page whose file is missing is a 404.

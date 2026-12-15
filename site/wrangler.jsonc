@@ -1,5 +1,5 @@
-// Cloudflare Workers deployment. Build with: NITRO_PRESET=cloudflare-module VITE_SITE_URL=https://<domain> pnpm build
-// then deploy with: npx wrangler deploy
+// Cloudflare Workers deployment: `pnpm deploy:worker` builds the site and runs `wrangler deploy`.
+// Nitro parses this file when it builds, and it rejects trailing commas, so .oxfmtrc.json skips it.
 {
   "name": "akleg-site",
   "compatibility_date": "2026-11-01",
@@ -8,6 +8,6 @@
   "assets": { "directory": ".output/public" },
   "r2_buckets": [
     // The nightly job uploads the output of scripts/extract.ts to site/latest/ in this bucket.
-    { "binding": "SITE_DATA", "bucket_name": "REPLACE_WITH_R2_BUCKET" },
-  ],
+    { "binding": "SITE_DATA", "bucket_name": "alaska-legislative-data" }
+  ]
 }

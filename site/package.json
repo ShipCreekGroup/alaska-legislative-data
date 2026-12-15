@@ -9,7 +9,10 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test 'test/**/*.test.ts'"
+    "test": "node --test 'test/**/*.test.ts'",
+    "build:worker": "NITRO_PRESET=cloudflare-module vite build",
+    "preview:worker": "pnpm build:worker && wrangler dev",
+    "deploy:worker": "pnpm build:worker && wrangler deploy"
   },
   "dependencies": {
     "@kobalte/core": "0.13.14",
@@ -29,6 +32,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8",
-    "vite-plugin-solid": "2.11.17"
+    "vite-plugin-solid": "2.11.17",
+    "wrangler": "^4.173.1"
   }
 }
