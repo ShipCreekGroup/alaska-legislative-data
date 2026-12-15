@@ -2,7 +2,8 @@ import type { Chamber, Choice, Tally } from './types';
 
 export const SITE_NAME = 'Alaska Legislative Data';
 /** Public address of the site; used for canonical links, sitemaps and structured data. */
-export const SITE_URL = (import.meta.env.VITE_SITE_URL as string | undefined) ?? 'https://akleg.shipcreekgroup.com';
+export const SITE_URL =
+  (import.meta.env.VITE_SITE_URL as string | undefined) ?? 'https://legislature.shipcreekgroup.app';
 
 export const fmt = (n: number) => n.toLocaleString('en-US');
 

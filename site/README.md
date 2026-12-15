@@ -56,18 +56,24 @@ The nightly job (`.github/workflows/scrape.yml`) runs `scripts/extract.ts` on th
 
 ### Code
 
+The site is served at https://legislature.shipcreekgroup.app. `wrangler.jsonc` names the
+Cloudflare account, the domain and the R2 bucket. Canonical links, sitemaps and structured data use
+the address in `SITE_URL` (`src/lib/format.ts`); set `VITE_SITE_URL` when building to serve it
+somewhere else.
+
 `.github/workflows/deploy-site.yml` deploys the Worker when `site/` changes on `main`, or when run
-by hand. It needs, in the repository's Actions settings:
+by hand. It needs a `CLOUDFLARE_API_TOKEN` Actions secret: a token made from the "Edit Cloudflare
+Workers" template, for Ship Creek Group's account and the `shipcreekgroup.app` zone.
 
-- `CLOUDFLARE_ACCOUNT_ID` (variable): the account that holds the bucket.
-- `CLOUDFLARE_API_TOKEN` (secret): a token with the "Edit Cloudflare Workers" permissions.
-- `SITE_URL` (variable): the address the site is served at, such as
-  `https://akleg-site.<subdomain>.workers.dev`. Canonical links, sitemaps and structured data use it.
+To deploy by hand, sign in to Ship Creek Group's Cloudflare account (see below), then run
+`pnpm deploy:worker`.
 
-To deploy by hand, sign in to that account with `pnpm exec wrangler login`, then:
+Wrangler can keep a separate sign-in per folder. To use Ship Creek Group's account in every folder
+under `~/code/scg` and your own account everywhere else:
 
 ```bash
-VITE_SITE_URL=https://<site address> pnpm deploy:worker
+pnpm exec wrangler auth create <name>      # opens the browser; sign in with your SCG login
+pnpm exec wrangler auth activate <name> ~/code/scg
 ```
 
 `pnpm preview:worker` builds the Worker and runs it locally with `wrangler dev`. Its R2 bucket is a

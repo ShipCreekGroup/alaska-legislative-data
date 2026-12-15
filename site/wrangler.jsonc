@@ -2,6 +2,9 @@
 // Nitro parses this file when it builds, and it rejects trailing commas, so .oxfmtrc.json skips it.
 {
   "name": "akleg-site",
+  // Ship Creek Group's account, which holds the bucket and the shipcreekgroup.app zone.
+  "account_id": "4ba7675482a1909eeb72e8a0fa035a50",
+  "routes": [{ "pattern": "legislature.shipcreekgroup.app", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": ".output/server/index.mjs",

@@ -4,7 +4,7 @@ import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
 import { buttonVariants } from '~/components/ui/button';
 import { ApiBuilder } from '~/components/api-builder';
 import { fetchMeta } from '~/server/fns';
-import { akDateTime } from '~/lib/format';
+import { SITE_URL, akDateTime } from '~/lib/format';
 import { seo } from '~/lib/seo';
 import { cn } from '~/lib/utils';
 
@@ -20,7 +20,7 @@ const SNIPPETS: Record<string, string> = {
   Python: `import duckdb  # pip install duckdb\n\ncon = duckdb.connect("export/ak_leg.duckdb", read_only=True)\ndf = con.sql("""\n    SELECT m.MemberParty, c.Choice, count(*) AS n\n    FROM choices c JOIN members m USING (MemberId)\n    WHERE m.LegislatureNumber = 34\n    GROUP BY ALL ORDER BY ALL\n""").df()`,
   R: `library(duckdb)  # install.packages("duckdb")\n\ncon <- dbConnect(duckdb(), "export/ak_leg.duckdb", read_only = TRUE)\ndbGetQuery(con, "\n  SELECT BillNumber, BillShortTitle FROM bills\n  WHERE LegislatureNumber = 34 AND list_contains(BillSubjects, 'EDUCATION')\n")`,
   TypeScript: `// npm install alaska-legislative-api\n// Builds the same tables straight from the Legislature's API.\nimport { createBasis } from "alaska-legislative-api";\nimport { createTables } from "alaska-legislative-api/tables";\n\nconst tables = createTables(createBasis());\nconst bills = await tables.bills({ legislature: 34 });`,
-  'Any page': `# Every record page has a JSON copy at /data/<type>/<id>.json\ncurl https://akleg.shipcreekgroup.com/data/bills/<BillId>.json`,
+  'Any page': `# Every record page has a JSON copy at /data/<type>/<id>.json\ncurl ${SITE_URL}/data/bills/<BillId>.json`,
 };
 
 export const Route = createFileRoute('/developers')({

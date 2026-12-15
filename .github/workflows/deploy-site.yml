@@ -15,10 +15,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # The account, domain and bucket are in site/wrangler.jsonc.
     env:
-      # The address the site is served at, used for canonical links, sitemaps and structured data.
-      VITE_SITE_URL: ${{ vars.SITE_URL }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +27,6 @@ jobs:
           cache: pnpm
       - name: Check settings
         run: |
-          test -n "$VITE_SITE_URL" || { echo "::error::Set the SITE_URL Actions variable"; exit 1; }
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Set the CLOUDFLARE_API_TOKEN Actions secret"; exit 1; }
       - run: pnpm --dir site install --frozen-lockfile
       - run: pnpm --dir site deploy:worker
