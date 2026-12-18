@@ -25,7 +25,7 @@ SQL
 
 ## Schema
 
-Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts as of July 2026.
+Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
 
 Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as a two-digit ordinal (`34th`, `09th`, `21st`), then zero-padded numbers, so IDs sort correctly as text.
 
