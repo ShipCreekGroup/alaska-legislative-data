@@ -97,10 +97,6 @@ export const Route = createFileRoute('/ask')({
             <li>AI assistants can make mistakes. Ask for the work, and check important numbers on akleg.gov.</li>
           </ul>
         </details>
-        <p class="mt-4 text-sm text-muted-foreground">
-          Need to track key votes over time? Ship Creek Group runs a vote-tracking service for lobbyists, nonprofits and
-          advocates. <a href="https://shipcreekgroup.com">Get in touch</a>
-        </p>
       </Container>
     );
   },

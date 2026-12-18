@@ -25,7 +25,7 @@ SQL
 
 ## Schema
 
-Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts as of July 2026.
+Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
 
 Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as a two-digit ordinal (`34th`, `09th`, `21st`), then zero-padded numbers, so IDs sort correctly as text.
 
@@ -183,6 +183,105 @@ Lessons that make the results usable:
 - **The modern House is split ~20–20**, so a genuinely contested House vote is often a literal `20`–`20` tie — don't treat `abs(y-n)=0` as a data error.
 - **Add a party breakdown to turn a close vote into accountability signal** — join `choices → members` and `GROUP BY MemberParty` (do this per-`VoteId`, and remember party is per-legislature; see the join-graph notes). Votes where a caucus splits internally, or where a member crosses party lines, are the most revealing.
 - **Do background research on selected bills** - Once you have a list of contentious votes, you can look up the bill's text and subjects, and read news coverage or legislative analysis to understand the context. This helps interpret why a vote was close and what issues were at stake.
+
+**A legislator's votes on a topic** (subject tags or title keywords, budget bills left out):
+
+```sql
+SELECT v.VoteDate, b.BillNumber, b.BillShortTitle,
+       split_part(v.VoteTitle, chr(10), 1) AS version, split_part(v.VoteTitle, chr(10), 3) AS action,
+       c.Choice,
+       (SELECT count(*) FILTER (WHERE Choice = 'Y') || '-' || count(*) FILTER (WHERE Choice = 'N')
+          FROM choices WHERE VoteId = v.VoteId) AS tally
+FROM choices c
+JOIN votes v USING (VoteId)
+JOIN bills b USING (BillId)
+WHERE c.MemberId = 'mem_34th_H_ky-holland-34th'
+  AND (list_has_any(b.BillSubjects, ['OIL & GAS', 'PIPELINES'])
+       OR regexp_matches(b.BillShortTitle, 'oil|gas|lng|royalt|pipeline', 'i'))
+  AND b.BillShortTitle NOT LIKE 'APPROP:%'
+ORDER BY v.VoteDate, v.VoteId;
+```
+
+**Missed-vote rate for a chamber:**
+
+```sql
+SELECT p.PersonFullName, m.MemberParty, count(*) AS votes,
+       round(100.0 * count(*) FILTER (WHERE c.Choice IN ('E', 'A')) / count(*), 1) AS pct_missed
+FROM choices c JOIN members m USING (MemberId) JOIN people p USING (PersonId)
+WHERE m.LegislatureNumber = 34 AND m.MemberChamber = 'H'
+GROUP BY 1, 2 ORDER BY pct_missed DESC;
+```
+
+**Votes where a member broke with their caucus** (for a minority member, use `NOT m.MemberIsMajority`):
+
+```sql
+WITH caucus AS (
+  SELECT c.VoteId, count(*) FILTER (WHERE c.Choice = 'Y') AS y, count(*) FILTER (WHERE c.Choice = 'N') AS n
+  FROM choices c JOIN members m USING (MemberId)
+  WHERE m.LegislatureNumber = 34 AND m.MemberIsMajority
+  GROUP BY 1)
+SELECT v.VoteDate, b.BillNumber, b.BillShortTitle, split_part(v.VoteTitle, chr(10), 3) AS action,
+       c.Choice, caucus.y || '-' || caucus.n AS caucus_vote
+FROM choices c JOIN votes v USING (VoteId)
+LEFT JOIN bills b USING (BillId) JOIN caucus USING (VoteId)
+WHERE c.MemberId = 'mem_34th_H_ky-holland-34th' AND c.Choice IN ('Y', 'N')
+  AND c.Choice <> CASE WHEN caucus.y > caucus.n THEN 'Y' WHEN caucus.n > caucus.y THEN 'N' END
+ORDER BY 1;
+```
+
+**How often a member agrees with every other member**, on contested votes only (at least 5 yeas and 5 nays; unanimous votes inflate agreement):
+
+```sql
+WITH contested AS (
+  SELECT c.VoteId FROM choices c JOIN votes v USING (VoteId)
+  WHERE v.LegislatureNumber = 34 AND v.VoteChamber = 'H'
+  GROUP BY 1
+  HAVING count(*) FILTER (WHERE c.Choice = 'N') >= 5 AND count(*) FILTER (WHERE c.Choice = 'Y') >= 5),
+me AS (
+  SELECT VoteId, MemberId AS me_id, Choice AS my_choice FROM choices
+  WHERE MemberId = 'mem_34th_H_ky-holland-34th' AND Choice IN ('Y', 'N'))
+SELECT p.PersonFullName, m.MemberParty, m.MemberIsMajority, count(*) AS shared,
+       round(100.0 * avg((c.Choice = me.my_choice)::int), 1) AS pct_agree
+FROM me JOIN contested USING (VoteId) JOIN choices c USING (VoteId)
+JOIN members m USING (MemberId) JOIN people p USING (PersonId)
+WHERE c.Choice IN ('Y', 'N') AND c.MemberId <> me.me_id
+GROUP BY 1, 2, 3 ORDER BY pct_agree DESC;
+```
+
+**Bill text search, one row per bill, with a snippet** (an `ILIKE` over all text takes under a second):
+
+```sql
+SELECT DISTINCT ON (bv.BillId) bv.BillId, bv.BillVersionName, b.BillShortTitle,
+       substr(bv.BillVersionFullText,
+              greatest(1, strpos(lower(bv.BillVersionFullText), 'carbon storage') - 80), 200) AS snippet
+FROM billVersions bv JOIN bills b USING (BillId)
+WHERE bv.BillVersionFullText ILIKE '%carbon storage%'
+ORDER BY bv.BillId, bv.BillVersionLetter DESC;
+```
+
+Then join those `BillId`s to `votes` to see who voted on them. A bill with no roll call never reached the floor.
+
+**The text that was actually voted on.** Match line 1 of `VoteTitle` to `BillVersionName`. Most votes match exactly; stripping a trailing floor `am…` matches nearly all the rest (about 98% of bill votes from the 26th on), and then the text is the committee version before floor amendments. Prefer the exact match when both come back:
+
+```sql
+SELECT v.VoteId, bv.BillVersionName, bv.BillVersionTitle, bv.BillVersionPdfUrl
+FROM votes v JOIN billVersions bv
+  ON bv.BillId = v.BillId
+ AND bv.BillVersionName IN (trim(split_part(v.VoteTitle, chr(10), 1)),
+                            regexp_replace(trim(split_part(v.VoteTitle, chr(10), 1)), '\s+am(\s.*|\(.*)?$', ''))
+WHERE v.BillId = 'bil_34th_HB0194';
+```
+
+## Reading votes correctly
+
+- **`VoteTitle` lines:** line 1 is the bill version voted on (e.g. `SCS HB 194(FIN) am S`), line 2 the reading, line 3 the action (`Final Passage`, `Amendment No. 3`, `Concur`, `Veto Override`, `Effective Date`…).
+- **Bills change between versions.** Check what the version that was voted on said, not the bill's first version. HB 194 (34th) began as a Marathon royalty oil sale; the Senate version the House voted to concur on (version C) added an oil and gas income tax.
+- **Amendment text isn't in the data**, only its number, and `VoteDescription` is empty for nearly every vote. To say what an amendment did, look it up in the House or Senate Journal for the vote date on akleg.gov, and say so if you couldn't.
+- **Final Passage is not the only vote that matters.** `Concur`, `Veto Override`, `Effective Date` and `Reconsideration` count too, and procedural moves like `Return to Rules Committee` can kill a bill. A bill can have a House vote and a Senate vote under one `BillId`; filter on `VoteChamber`.
+- **Ties fail.** The House needs 21 yeas and the Senate 11, whatever the tally looks like, so 20–20 and 19–19 fail, and absences make lopsided-looking counts. Say "passed" or "failed", not just the tally.
+- **Party ≠ caucus.** Since 2017 Alaska's majorities have been bipartisan coalitions. For "broke with their side", compare against the member's caucus (`MemberIsMajority`), not their party.
+- **Members who served part of a session** (appointed or resigned) have fewer votes. Report rates, not counts.
+- **Committee votes, sponsors and bill status history aren't here.** Use the BASIS bill page on akleg.gov.
 
 ## Gotchas
 

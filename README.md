@@ -15,14 +15,9 @@ The easiest way to analyze this data is tell your favorite ai agent _that has co
 > Find me recent contentious votes on affordability and cost of living and breakdown on how
 > legislators votes.
 
-## License and other Services
+## License
 
-While SCG provides this data as a courtesy to the community (MIT license), we also have some paid services
-that may be of interest to you.
-For example, we use this data to build a proprietary vote tracking service for the Alaska Legislature.
-If you are a lobbyist, nonprofit, or someone who wants to be able to keep close tabs on
-key votes, the voting history of representatives, and the progress of bills through
-the legislature, please get in touch at https://shipcreekgroup.com.
+This data and code are provided as a courtesy to the community under the MIT license.
 
 If you have questions about this code or data, please get in touch with
 n.crews@shipcreekgroup.com, or file an issue in the tab above.
