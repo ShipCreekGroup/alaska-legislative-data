@@ -141,3 +141,21 @@ export function journalStory(text: string, title: string | null): string[] {
   return out;
 }
 const BILL_ALONE = /^[HS](B|JR|CR|R|SCR|CSR) \d+$/;
+
+/** The voters whose name, district or party starts with every word typed. */
+export function findVoters<T extends { name: string; district: string | null; party: string | null }>(
+  voters: T[],
+  typed: string,
+  partyName: (party: string | null) => string,
+): T[] {
+  const words = fold(typed).split(/\s+/).filter(Boolean);
+  if (!words.length) return voters;
+  return voters.filter((m) => {
+    const has = fold(`${m.name} ${m.name.replace(/[-']/g, ' ')} ${m.district ?? ''} ${partyName(m.party)}`).split(
+      /\s+/,
+    );
+    return words.every((w) => has.some((h) => (/^\d+$/.test(w) ? h === w : h.startsWith(w))));
+  });
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();

@@ -14,6 +14,8 @@ export interface TimelineEvent {
   minor: boolean;
   vote?: VoteRow;
   amendment?: Amendment;
+  /** The action it came from, so a bill's status can point here. */
+  action?: BillAction;
   /** The Legislature's own wording, eg 'AM NO 1 FAILED Y17 N21'. */
   record?: string;
 }
@@ -22,6 +24,8 @@ export interface BillStatus {
   text: string;
   date: string | null;
   tone?: 'good' | 'bad';
+  /** The action that settled it; its event in the timeline has the details. */
+  action?: BillAction;
 }
 
 const COMMITTEES: Record<string, string> = {
@@ -451,6 +455,7 @@ function event(a: BillAction, b: Basic): TimelineEvent {
     ...(b.tone && { tone: b.tone }),
     minor: b.minor ?? false,
     record: a.text,
+    action: a,
   };
 }
 
@@ -511,12 +516,14 @@ export function billStatus(b: Pick<Bill, 'actions' | 'legislature' | 'vetoed'>, 
   let law = false;
   /** One chamber passed the other's bill with changes, and they haven't agreed yet. */
   let unsettled = false;
+  let current: BillAction | null = null;
   const passed = new Set<Chamber>();
   const reports = new Set<Chamber>();
   const set = (text: string, date: string | null, tone?: 'good' | 'bad') => {
-    status = { text, date, ...(tone && { tone }) };
+    status = { text, date, ...(tone && { tone }), ...(current && { action: current }) };
   };
   for (const a of b.actions) {
+    current = a;
     const c = house(a.chamber);
     const inCommittee = () =>
       set(waiting.length ? `In ${c} ${committeeName(waiting[0]!)} Committee` : `Waiting for a ${c} floor vote`, a.date);
@@ -558,11 +565,15 @@ export function billStatus(b: Pick<Bill, 'actions' | 'legislature' | 'vetoed'>, 
       if (/^03[46]$/.test(a.code)) law = true;
       const d = describe(a, passed);
       if (a.code === '033') set('Awaiting the governor', d.date ?? a.date);
-      else if (a.code === '040' && law) set('Law; vetoes of some spending overridden', a.date, 'good');
+      else if (a.code === '040' && law) set('Became law; legislators overrode some spending vetoes', a.date, 'good');
       else if (a.code === '040') set('Became law over the governor’s veto', a.date, 'good');
       else if (a.code === '039')
-        set(/PARTIAL/.test(a.text) ? 'Law, with some spending vetoed' : 'Vetoed; override failed', a.date, 'bad');
-      else if (a.code === '035') set('Law, with some spending vetoed', a.date, 'good');
+        set(
+          /PARTIAL/.test(a.text) ? 'Became law, but the governor cut some spending' : 'Vetoed; override failed',
+          a.date,
+          'bad',
+        );
+      else if (a.code === '035') set('Became law, but the governor cut some spending', a.date, 'good');
       else set(d.title, d.date ?? a.date, d.tone);
     }
   }
@@ -571,14 +582,36 @@ export function billStatus(b: Pick<Bill, 'actions' | 'legislature' | 'vetoed'>, 
     // Resolutions need no governor, so passing is how they end.
     const s = status as BillStatus;
     if (unsettled)
-      return { text: 'Did not pass; the House and Senate never agreed on one version', date: s.date, tone: 'bad' };
+      return {
+        text: 'Did not pass; the House and Senate never agreed on one version',
+        date: s.date,
+        tone: 'bad',
+        ...(s.action && { action: s.action }),
+      };
     return s.text.startsWith('In ') || s.text.startsWith('Waiting')
       ? {
           text: `Did not pass; ended ${s.text.replace(/^In/, 'in').replace(/^Waiting/, 'waiting')}`,
           date: s.date,
           tone: 'bad',
+          ...(s.action && { action: s.action }),
         }
       : s;
   }
   return status;
+}
+
+/** The step in the timeline that gave the bill its status, or null if the status isn't from one. */
+export function statusEvent(
+  events: TimelineEvent[],
+  status: BillStatus | null,
+  actions: BillAction[],
+): TimelineEvent | null {
+  if (!status?.action) return null;
+  const at = actions.indexOf(status.action);
+  // Some actions, eg referrals, are told as part of an earlier step.
+  return (
+    events.find((e) => e.action === status.action) ??
+    events.findLast((e) => e.action && actions.indexOf(e.action) <= at) ??
+    null
+  );
 }

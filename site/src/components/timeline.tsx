@@ -10,10 +10,14 @@ import { cn } from '~/lib/utils';
 
 const PLACE = { H: 'House', S: 'Senate', G: 'Governor', J: 'Joint session' } as const;
 
-export function Timeline(props: { events: TimelineEvent[] }) {
+/** Where a link to the step that settled the bill's status goes. */
+export const STATUS_STEP = 'status-step';
+
+export function Timeline(props: { events: TimelineEvent[]; status?: TimelineEvent | null }) {
   const [all, setAll] = createSignal(false);
-  const minor = () => props.events.filter((e) => e.minor).length;
-  const items = () => grouped(props.events.filter((e) => all() || !e.minor));
+  const hidden = (e: TimelineEvent) => e.minor && e !== props.status;
+  const minor = () => props.events.filter(hidden).length;
+  const items = () => grouped(props.events.filter((e) => all() || !hidden(e)));
   const head = (i: TimelineItem) => ('group' in i ? i.group[0]! : i);
   return (
     <div class="max-w-4xl">
@@ -23,7 +27,10 @@ export function Timeline(props: { events: TimelineEvent[] }) {
             const e = head(item);
             const before = () => (i() ? head(items()[i() - 1]!) : null);
             return (
-              <li class="grid grid-cols-[5rem_1rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[6.5rem_1rem_minmax(0,1fr)] sm:gap-x-3">
+              <li
+                id={props.status && !('group' in item) && item === props.status ? STATUS_STEP : undefined}
+                class="grid scroll-mt-24 grid-cols-[5rem_1rem_minmax(0,1fr)] gap-x-2 rounded-lg target:bg-muted target:outline-2 target:outline-link sm:grid-cols-[6.5rem_1rem_minmax(0,1fr)] sm:gap-x-3"
+              >
                 <div class="py-2 text-right text-xs whitespace-nowrap leading-5 text-muted-foreground">
                   <Show when={before()?.date !== e.date}>{date(e.date, 'short')}</Show>
                 </div>

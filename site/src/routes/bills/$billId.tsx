@@ -1,16 +1,16 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
-import { For, Show } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import { Badge } from '~/components/ui/badge';
 import { buttonVariants } from '~/components/ui/button';
 import { Breadcrumbs, Clamp, Container, PageTitle, RecordFoot, Section } from '~/components/site';
 import { BillSubjects } from '~/components/subjects';
 import { Fold } from '~/components/journal';
-import { Timeline } from '~/components/timeline';
+import { STATUS_STEP, Timeline } from '~/components/timeline';
 import { fetchBill } from '~/server/fns';
 import { SITE_URL, akleg, billTitle, clip, date, legName, memberTitleShort, officialTitle } from '~/lib/format';
 import { paths } from '~/lib/paths';
 import { statementBody } from '~/lib/statement';
-import { billStatus, properNames, timeline } from '~/lib/timeline';
+import { billStatus, properNames, statusEvent, timeline } from '~/lib/timeline';
 import { cn } from '~/lib/utils';
 import { billSummary as summary } from '~/lib/summaries';
 import { seo } from '~/lib/seo';
@@ -70,7 +70,8 @@ function BillPage() {
   const official = () => latest() && officialTitle(latest()!.title);
   const primes = () => b().sponsors.filter((s) => s.prime);
   const others = () => b().sponsors.filter((s) => !s.prime);
-  const events = () => timeline(b());
+  const events = createMemo(() => timeline(b()));
+  const settledBy = () => statusEvent(events(), status(), b().actions);
   return (
     <Container>
       <Breadcrumbs crumbs={crumbsFor(b()).slice(1)} />
@@ -89,7 +90,9 @@ function BillPage() {
                 {s().text}
               </Badge>
               <Show when={s().date}>
-                <span class="text-muted-foreground">{date(s().date)}</span>
+                <Show when={settledBy()} fallback={<span class="text-muted-foreground">{date(s().date)}</span>}>
+                  <a href={`#${STATUS_STEP}`}>{date(s().date)}</a>
+                </Show>
               </Show>
             </p>
           )}
@@ -167,7 +170,7 @@ function BillPage() {
           when={events().length}
           fallback={<p class="text-muted-foreground">No actions on this bill are recorded.</p>}
         >
-          <Timeline events={events()} />
+          <Timeline events={events()} status={settledBy()} />
         </Show>
       </Section>
 

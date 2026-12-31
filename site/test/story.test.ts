@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { amendmentGist, parseAmendment, spans, type Paragraph } from '../src/lib/amendment.ts';
 import { voteKind, voteMotion } from '../src/lib/motion.ts';
 import { statementBody } from '../src/lib/statement.ts';
-import { billStatus, grouped, timeline } from '../src/lib/timeline.ts';
+import { billStatus, grouped, statusEvent, timeline } from '../src/lib/timeline.ts';
 import type { Amendment, BillAction, VoteRow } from '../src/lib/types.ts';
-import { journalStory, resultWord, total } from '../src/lib/votes.ts';
+import { findVoters, journalStory, resultWord, total } from '../src/lib/votes.ts';
 
 const flat = (ps: Paragraph[]) => ps.map((p) => p.spans.map((s) => s.text).join(''));
 
@@ -230,4 +230,47 @@ it('starts a sponsor statement at its first sentence', () => {
   assert.deepEqual(body, [
     'Alaska has long had some of the strongest campaign finance laws in the nation, and this bill would bring them back.',
   ]);
+});
+
+describe('finding a voter', () => {
+  const v = (name: string, district: string, party: string) => ({ name, district, party });
+  const all = [
+    v('Jonathan Kreiss-Tomkins', '35', 'D'),
+    v('Cathy Tilton', '12', 'R'),
+    v('Louise Stutes', '1', 'R'),
+    v('Bryce Edgmon', '37', 'N'),
+    v('Peter Micciche', 'O', 'R'),
+  ];
+  const names = (q: string) =>
+    findVoters(all, q, (p) => ({ R: 'Republican', D: 'Democrat', N: 'Nonpartisan' })[p!]!).map(
+      (m) => m.name.split(' ')[0],
+    );
+  it('matches names, districts and parties by their first letters', () => {
+    assert.deepEqual(names('tomk'), ['Jonathan']);
+    assert.deepEqual(names('cathy t'), ['Cathy']);
+    assert.deepEqual(names('republican'), ['Cathy', 'Louise', 'Peter']);
+    assert.deepEqual(names('nonpartisan'), ['Bryce']);
+    assert.deepEqual(names('rep mic'), ['Peter']);
+    assert.deepEqual(names('zzz'), []);
+    assert.equal(names(' ').length, 5);
+  });
+  it('matches a district number exactly', () => assert.deepEqual(names('1'), ['Louise']));
+});
+
+describe('the step that settled a status', () => {
+  const act = (code: string, text: string, date: string): BillAction =>
+    ({ code, text, date, chamber: 'H' }) as BillAction;
+  const at = (actions: BillAction[]) => {
+    const status = billStatus({ actions, legislature: 34, vetoed: null }, '2025-06-01');
+    return statusEvent(timeline({ actions, votes: [], amendments: [] }), status, actions)?.title;
+  };
+  const intro = act('001', 'READ THE FIRST TIME - REFERRALS', '2025-01-22');
+  const sent = act('091', 'STA, FIN', '2025-01-22');
+  it('is the matching step', () =>
+    assert.equal(
+      at([intro, sent, act('036', 'BECAME LAW W/O SIGNATURE', '2025-05-01')]),
+      'Became law without the governor’s signature',
+    ));
+  it('is the introduction when the referral was told there', () =>
+    assert.equal(at([intro, sent]), 'Introduced in the House'));
 });

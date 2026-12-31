@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
-import { For, Show } from 'solid-js';
+import { For, Show, createSignal } from 'solid-js';
 import {
   Breadcrumbs,
   Clamp,
@@ -23,13 +23,14 @@ import {
   legName,
   offeredByShort,
   officialTitle,
+  partyName,
   partyPlural,
   voteKind,
   voteMotion,
   voteVersion,
 } from '~/lib/format';
 import { byParty, voteSummary as summary } from '~/lib/summaries';
-import { explain, journalStory, resultWord, total, votePassed } from '~/lib/votes';
+import { explain, findVoters, journalStory, resultWord, total, votePassed } from '~/lib/votes';
 import { seo } from '~/lib/seo';
 import type { Choice, Vote } from '~/lib/types';
 import { href } from '~/lib/search';
@@ -76,6 +77,8 @@ const ORDER: Choice[] = ['Y', 'N', 'E', 'A'];
 function VotePage() {
   const v = Route.useLoaderData();
   const group = (c: Choice) => v().choices.filter((x) => x.choice === c);
+  const [find, setFind] = createSignal('');
+  const shown = (c: Choice) => findVoters(group(c), find(), partyName);
   const kind = () => voteKind(v().title);
   const passed = () => votePassed(v());
   const story = () => journalStory(v().journalText ?? '', v().title);
@@ -180,17 +183,34 @@ function VotePage() {
       </Show>
 
       <Section title={v().joint ? `Who voted how in the ${chamberName(v().chamber)}` : 'Who voted how'}>
+        <input
+          type="search"
+          value={find()}
+          onInput={(e) => setFind(e.currentTarget.value)}
+          placeholder="Find a legislator, district or party"
+          aria-label="Find a legislator, district or party"
+          class="mb-4 h-10 w-full max-w-sm rounded-lg border bg-card px-3 text-base sm:text-sm"
+        />
+        <p class="sr-only" role="status">
+          {find().trim() ? `${ORDER.flatMap(shown).length} found` : ''}
+        </p>
+        <Show when={!ORDER.some((c) => shown(c).length)}>
+          <p class="text-muted-foreground">
+            No one in the {chamberName(v().chamber)} matches “{find().trim()}”.
+            <Show when={v().joint}> The other chamber’s votes are on their own page, linked above.</Show>
+          </p>
+        </Show>
         <div class="grid gap-4 md:grid-cols-2">
-          <For each={ORDER.filter((c) => group(c).length)}>
+          <For each={ORDER.filter((c) => shown(c).length)}>
             {(c) => (
               <div class="rounded-xl border bg-card p-4">
                 <h3
                   class={`mb-2 font-bold ${c === 'Y' ? 'text-yea' : c === 'N' ? 'text-nay' : 'text-muted-foreground'}`}
                 >
-                  {CHOICE[c]} ({group(c).length})
+                  {CHOICE[c]} ({find().trim() ? `${shown(c).length} of ${group(c).length}` : group(c).length})
                 </h3>
                 <ul class="grid gap-1 text-sm sm:grid-cols-2">
-                  <For each={group(c)}>
+                  <For each={shown(c)}>
                     {(m) => (
                       <li class="flex items-center gap-2">
                         <PartyBadge party={m.party} />
