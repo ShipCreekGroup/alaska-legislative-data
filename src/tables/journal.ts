@@ -91,6 +91,9 @@ const OUTCOMES: Array<[RegExp, AmendmentOutcome]> = [
   [/^,? ?(?:was|were) (?:ruled |not in order|out of order)/i, 'out of order'],
 ];
 
+/** Some Journals leave no blank line between an amendment and the motion on it. */
+const MOTION = /^(?:Representative|Senator) [A-Z][\w.' -]* (?:moved|objected)\b/;
+
 interface Paragraph {
   start: number;
   end: number;
@@ -102,6 +105,7 @@ export function parseJournal(text: string): ParsedJournal {
   const lines = text.split('\n');
   const amendments: JournalAmendment[] = [];
   const laterOutcomes: JournalLaterOutcome[] = [];
+  let undecided: JournalRollCall[] = [];
   const rollCalls: JournalRollCall[] = [];
   let bill: string | null = null;
   /** The first line of what's being decided: a bill heading or the line after the last result. */
@@ -122,6 +126,7 @@ export function parseJournal(text: string): ParsedJournal {
       // A vote's title can hold the bill alone on a line; the question is above it.
       if (lines.slice(n + 1, n + 7).some((l) => TALLY.test(l))) continue;
       itemStart = n;
+      undecided = [];
       latest = new Map();
     }
 
@@ -141,6 +146,7 @@ export function parseJournal(text: string): ParsedJournal {
         }
       }
       const outcome = last > i ? paragraphs[last]!.flat : null;
+      if (outcome) for (const half of undecided) half.outcome = outcome;
       const amendment = parseAmendmentNumber(title);
       const offered = amendment && latest.get(keyOf(amendment));
       if (offered && votedBill) offered.record.bill = votedBill;
@@ -155,7 +161,10 @@ export function parseJournal(text: string): ParsedJournal {
         excerpt: dedent(lines.slice(start, paragraphs[last]!.end)),
       });
       // A joint session prints each chamber's roll call before the one result, so both share the item's start.
-      if (outcome) itemStart = paragraphs[last]!.end;
+      if (outcome) {
+        itemStart = paragraphs[last]!.end;
+        undecided = [];
+      } else undecided.push(rollCalls.at(-1)!);
     }
 
     const offer = readOffer(p.flat);
@@ -202,6 +211,7 @@ function split(lines: string[]): Paragraph[] {
     // An offer ends at its colon even when the amendment follows with no blank line.
     if (!l.trim()) close(n);
     else {
+      if (start >= 0 && MOTION.test(l)) close(n);
       if (start < 0) start = n;
       if (HEADING.test(l) || (/:\s*$/.test(l) && readOffer(flatten(lines.slice(start, n + 1))))) close(n + 1);
     }
@@ -237,7 +247,15 @@ function readOffer(flat: string): { amendment: AmendmentNumber; by: string } | n
 
 function offer(ref: string, by: string) {
   const amendment = parseAmendmentNumber(ref);
-  return amendment && { amendment, by: by.trim() };
+  return (
+    amendment && {
+      amendment,
+      by: by
+        .trim()
+        .replace(/ objected and$/, '')
+        .replace(/(\w-) (?=[A-Z])/g, '$1'),
+    }
+  );
 }
 
 function outcomesIn(flat: string): Array<{ amendment: AmendmentNumber; outcome: AmendmentOutcome }> {

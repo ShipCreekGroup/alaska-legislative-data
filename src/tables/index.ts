@@ -19,9 +19,10 @@ import {
   voteAmendmentId,
 } from './clean.ts';
 import { bundledCurated, checkCurated, type Curated } from './curated.ts';
-import { billId, journalId, voteId } from './ids.ts';
+import { actionId, billId, journalId, sponsorId, voteId } from './ids.ts';
 import { cleanJournalText, matchRollCalls, parseJournal, type JournalAmendment } from './journal.ts';
 import type {
+  ActionRow,
   AmendmentRow,
   BillRow,
   BillVersionRow,
@@ -29,6 +30,7 @@ import type {
   JournalRow,
   MemberRow,
   PersonRow,
+  SponsorRow,
   VoteRow,
 } from './rows.ts';
 
@@ -76,6 +78,11 @@ export interface BillsParams extends LegislatureParams {
   sponsorStatements?: boolean;
 }
 
+export interface BillActionsParams extends LegislatureParams {
+  /** Bill numbers, eg ['HB 16']. Default: all of the legislature's bills, which takes one more request. */
+  bills?: string[];
+}
+
 export interface AmendmentsParams extends LegislatureParams {
   /** From `journals()`. */
   journals: JournalRow[];
@@ -116,6 +123,8 @@ export interface Tables {
   votes(params: VotesParams): Promise<VotesResult>;
   /** One request per bill, plus one per version for the text. */
   billVersions(params: BillVersionsParams): Promise<BillVersionRow[]>;
+  /** Each bill's recorded steps and its sponsors, 19th legislature on. One request per bill. */
+  billActions(params: BillActionsParams): Promise<{ actions: ActionRow[]; sponsors: SponsorRow[] }>;
   /** The House and Senate Journals, one row per chamber and day. One request per row. */
   journals(params: LegislatureParams): Promise<JournalRow[]>;
   /** Floor amendments, read out of the Journals. Sends no requests if given `bills`. */
@@ -274,6 +283,61 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
         return [...found.values()];
       });
       return perBill.flat().sort(compareBy((v) => v.BillVersionId));
+    },
+
+    async billActions({ legislature, bills: numbers }) {
+      if (legislature < FIRST_VOTE_LEGISLATURE) return { actions: [], sponsors: [] };
+      const billNumbers = numbers ?? (await bills({ legislature })).map((b) => b.BillNumber);
+      const memberIds = new Map(
+        curated.members
+          .filter((m) => m.LegislatureNumber === legislature)
+          .flatMap((m) => memberCodes(m).map((code) => [code, m.MemberId] as const)),
+      );
+      const actions = new Map<string, ActionRow>();
+      const sponsors = new Map<string, SponsorRow>();
+      await mapLimit(billNumbers, concurrency, async (number) => {
+        const found = await basis.bills.list({
+          session: legislature,
+          query: { bills: { bill: number }, actions: true, sponsors: true },
+        });
+        for (const b of found) {
+          const BillId = billId(legislature, b.BillNumber);
+          if (BillId !== billId(legislature, number)) continue;
+          for (const a of b.Actions ?? []) {
+            const row: ActionRow = {
+              ActionId: actionId(legislature, number, Number(a.Seq)),
+              BillId,
+              LegislatureNumber: legislature,
+              ActionSequence: Number(a.Seq),
+              ActionDate: a.JrnDate,
+              ActionChamber: a.Chamber,
+              ActionCode: a.Code,
+              ActionText: a.Text.trim(),
+              ActionJournalPage: pageNumber(a.JrnPage),
+            };
+            if (!actions.has(row.ActionId)) actions.set(row.ActionId, row);
+          }
+          for (const s of b.Sponsors ?? []) {
+            const committee = s.SponsoringCommittee;
+            const row: SponsorRow = {
+              SponsorId: sponsorId(legislature, number, Number(s.SponsorSeq)),
+              BillId,
+              LegislatureNumber: legislature,
+              SponsorSequence: Number(s.SponsorSeq),
+              SponsorName:
+                fixString(s.Name) ?? fixString(typeof committee === 'string' ? committee : committee?.Name) ?? '',
+              SponsorIsPrime: s.isPrime,
+              SponsorChamber: s.Chamber,
+              MemberId: memberIds.get(s.SponsoringMember?.Code.trim() ?? '') ?? null,
+            };
+            if (!sponsors.has(row.SponsorId)) sponsors.set(row.SponsorId, row);
+          }
+        }
+      });
+      return {
+        actions: [...actions.values()].sort(compareBy((a) => a.ActionId)),
+        sponsors: [...sponsors.values()].sort(compareBy((s) => s.SponsorId)),
+      };
     },
 
     async journals({ legislature }) {

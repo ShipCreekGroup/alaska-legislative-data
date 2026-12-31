@@ -1,4 +1,6 @@
-import type { Chamber, Choice, Tally } from './types';
+import type { Chamber, Choice, Tally } from './types.ts';
+
+export * from './motion.ts';
 
 export const SITE_NAME = 'Alaska Legislative Data';
 /** Public address of the site; used for canonical links, sitemaps and structured data. */
@@ -45,27 +47,6 @@ export function date(d: string | null | undefined, style: 'long' | 'short' = 'lo
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function titleLines(title: string): string[] {
-  const lines = title
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-  // Joint sessions title each chamber's half of the vote with the chamber, above the bill.
-  return lines.length > 2 && /^(house|senate)$/i.test(lines[0]!) ? lines.slice(1) : lines;
-}
-
-/** "Third Reading Final Passage" from a multi-line roll-call title. */
-export function voteMotion(title: string | null | undefined): string {
-  if (!title) return 'Roll-call vote';
-  const lines = titleLines(title);
-  return lines.length > 1 ? lines.slice(1).join(' · ') : lines[0]!;
-}
-export function voteVersion(title: string | null | undefined): string | null {
-  if (!title) return null;
-  const lines = titleLines(title);
-  return lines.length > 1 ? lines[0]! : null;
 }
 
 export const tallyText = (t: Tally) => `${t.y}–${t.n}`;
@@ -120,9 +101,8 @@ export function freshnessText(r: { changed: string | null; trackedSince: string 
   return null;
 }
 
-/** 'No. 11', or 'No. 1 to No. 11' for an amendment to an amendment. */
-export const amendmentName = (a: { number: number; sub: number | null }) =>
-  a.sub === null ? `No. ${a.number}` : `No. ${a.sub} to No. ${a.number}`;
+/** BASIS titles run together: 'CAMPAIGN FINANCE;CONTRIBUTION LIMITS;APOC'. */
+export const billTitle = (t: string | null | undefined) => (t ?? '').replace(/;(?=\S)/g, '; ');
 
 /** Splits Journal text at the codes around underlined words, which an amendment adds to existing law. */
 export function underlined(text: string): { text: string; added: boolean }[] {
@@ -135,3 +115,17 @@ export function underlined(text: string): { text: string; added: boolean }[] {
       .map((t) => ({ text: t.replace(/[\x10\x11]/g, ''), added: t.startsWith('\x10') }))
   );
 }
+
+/** 'Representative Saddler' -> 'Rep. Saddler'; a long list becomes its first name 'and 17 others'. */
+export function offeredByShort(s: string): string {
+  const m = /^(Representative|Senator)s? (.+)$/.exec(s);
+  if (!m) return s;
+  const people = m[2]!.split(/,\s*(?:and )?|\s+and\s+/).filter(Boolean);
+  const title = m[1] === 'Senator' ? 'Sen.' : 'Rep.';
+  return people.length > 2
+    ? `${title} ${people[0]} and ${people.length - 1} others`
+    : `${title} ${people.join(' and ')}`;
+}
+
+/** The official title without the quotation marks of print. */
+export const officialTitle = (s: string) => s.trim().replace(/^["“]|["”]$/g, '');

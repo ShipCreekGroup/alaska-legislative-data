@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { Show } from 'solid-js';
-import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, RecordFoot, Section } from '~/components/site';
 import { fetchBillVersion } from '~/server/fns';
 import { SITE_URL, clip, date, legName, legYears } from '~/lib/format';
 import { versionSummary as summary } from '~/lib/summaries';
@@ -49,8 +49,6 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
       <Container>
         <Breadcrumbs crumbs={crumbsFor(v())} />
         <PageTitle
-          copyLink
-          freshness={v()}
           eyebrow={`${legName(v().legislature)} · ${legYears(v().legislature)}`}
           title={`${v().billNumber} version ${v().letter}`}
         >
@@ -66,10 +64,8 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
           </dd>
           <dt class="text-muted-foreground">Title</dt>
           <dd>{v().title}</dd>
-          <dt class="text-muted-foreground">Introduced</dt>
+          <dt class="text-muted-foreground">Dated</dt>
           <dd>{date(v().introDate)}</dd>
-          <dt class="text-muted-foreground">Work order</dt>
-          <dd class="font-mono text-xs">{v().workOrder}</dd>
           <dt class="text-muted-foreground">Official PDF</dt>
           <dd>
             <a href={v().pdfUrl} rel="external">
@@ -91,6 +87,7 @@ export const Route = createFileRoute('/bill-versions/$versionId')({
             </pre>
           </Show>
         </Section>
+        <RecordFoot record={v()} />
       </Container>
     );
   },

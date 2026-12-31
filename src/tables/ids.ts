@@ -99,6 +99,15 @@ export function journalId(legislature: number, chamber: string, date: string): s
   return `jrn_${ordinal(legislature)}_${chamber}_${date}`;
 }
 
+/** eg 'act_34th_HB0016_0340'; `sequence` orders a bill's actions. */
+export function actionId(legislature: number, billNumber: string, sequence: number): string {
+  return `act_${ordinal(legislature)}_${billCode(billNumber)}_${String(sequence).padStart(4, '0')}`;
+}
+
+export function sponsorId(legislature: number, billNumber: string, sequence: number): string {
+  return `spo_${ordinal(legislature)}_${billCode(billNumber)}_${String(sequence).padStart(2, '0')}`;
+}
+
 export function amendmentId(
   legislature: number,
   billNumber: string,

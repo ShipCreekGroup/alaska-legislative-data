@@ -111,6 +111,8 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
       tmp,
     ),
     amendments: new HistoryTable('amendments', COLUMNS.amendments, key(['AmendmentId']), legislatureOfKey, tmp),
+    actions: new HistoryTable('actions', COLUMNS.actions, key(['ActionId']), legislatureOfKey, tmp),
+    sponsors: new HistoryTable('sponsors', COLUMNS.sponsors, key(['SponsorId']), legislatureOfKey, tmp),
     journals: new HistoryTable('journals', COLUMNS.journals, key(['JournalId']), legislatureOfKey, tmp),
   };
 
@@ -138,6 +140,7 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
         );
         let bills, votes, versions, amendments;
         let journals: JournalRow[];
+        let history: Awaited<ReturnType<typeof replay.billActions>>;
         try {
           bills = await replay.bills({ legislature: leg, sponsorStatements: true });
           try {
@@ -147,6 +150,13 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
             if (!(e instanceof NotInStoreError)) throw e;
             warnings.add(`Legislature ${leg}: no Journals fetched yet`);
             journals = [];
+          }
+          try {
+            history = await replay.billActions({ legislature: leg, bills: bills.map((b) => b.BillNumber) });
+          } catch (e) {
+            if (!(e instanceof NotInStoreError)) throw e;
+            warnings.add(`Legislature ${leg}: no bill actions fetched yet`);
+            history = { actions: [], sponsors: [] };
           }
           amendments = await replay.amendments({ legislature: leg, bills, journals });
           votes =
@@ -173,6 +183,8 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
           tables.choices.apply(date, leg, votes.choices),
           tables.bill_versions.apply(date, leg, versions),
           tables.amendments.apply(date, leg, amendments),
+          tables.actions.apply(date, leg, history.actions),
+          tables.sponsors.apply(date, leg, history.sponsors),
           tables.journals.apply(date, leg, journals),
         ];
         builds++;

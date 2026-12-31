@@ -1,5 +1,6 @@
 // Server functions: the only way pages get data. They run on the server during SSR and are called
 // over HTTP during client navigation.
+import { voteMotion } from '~/lib/format';
 import { createServerFn } from '@tanstack/solid-start';
 import { notFound } from '@tanstack/solid-router';
 import { getDoc, getMeta, getPeopleIndex } from './store';
@@ -15,8 +16,13 @@ function paginate<T>(items: T[], page: number, size = PAGE_SIZE): Page<T> {
 
 const matches = (q: string | undefined, ...fields: (string | null | undefined)[]) => {
   if (!q) return true;
-  const needle = q.toLowerCase();
-  return fields.some((f) => f && f.toLowerCase().includes(needle));
+  // 'HB16' and 'hb 16' are the same bill, and every word has to appear somewhere.
+  const words = q
+    .toLowerCase()
+    .replace(/\b(hb|sb|hr|sr|hjr|sjr|hcr|scr)\s*(\d+)\b/g, '$1 $2')
+    .match(/[hs](?:b|r|jr|cr) \d+|\S+/g);
+  const text = fields.filter(Boolean).join(' ').toLowerCase();
+  return !!words?.every((w) => (/ \d+$/.test(w) ? new RegExp(`\\b${w}\\b`).test(text) : text.includes(w)));
 };
 
 async function must<T>(p: Promise<T | null>): Promise<T> {
@@ -94,7 +100,7 @@ export const fetchVotes = createServerFn({ method: 'GET' })
     const rows = leg.votes.filter(
       (v) =>
         (!data.chamber || v.chamber === data.chamber) &&
-        matches(data.q, v.billNumber, v.billTitle, v.title, v.description),
+        matches(data.q, v.billNumber, v.billTitle, v.title, v.description, voteMotion(v.title)),
     );
     return paginate(rows, data.page ?? 1);
   });
@@ -125,7 +131,9 @@ export const fetchMember = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const m = await must(getDoc<Member>('members', data.id));
     const rows = m.votes.filter(
-      (v) => (!data.choice || v.choice === data.choice) && matches(data.q, v.billNumber, v.billTitle, v.title),
+      (v) =>
+        (!data.choice || v.choice === data.choice) &&
+        matches(data.q, v.billNumber, v.billTitle, v.title, voteMotion(v.title)),
     );
     const { votes: _all, ...rest } = m;
     return { ...rest, votesPage: paginate(rows, data.page ?? 1) };

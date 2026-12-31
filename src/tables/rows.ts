@@ -77,6 +77,27 @@ export const COLUMNS = {
     'AmendmentText',
     'JournalId',
   ],
+  actions: [
+    'ActionId',
+    'BillId',
+    'LegislatureNumber',
+    'ActionSequence',
+    'ActionDate',
+    'ActionChamber',
+    'ActionCode',
+    'ActionText',
+    'ActionJournalPage',
+  ],
+  sponsors: [
+    'SponsorId',
+    'BillId',
+    'LegislatureNumber',
+    'SponsorSequence',
+    'SponsorName',
+    'SponsorIsPrime',
+    'SponsorChamber',
+    'MemberId',
+  ],
   journals: [
     'JournalId',
     'LegislatureNumber',
@@ -199,6 +220,40 @@ export interface AmendmentRow {
   AmendmentOutcome: string | null;
   AmendmentText: string | null;
   JournalId: string;
+}
+
+/** One step in a bill's history, as the Legislature records it. */
+export interface ActionRow {
+  /** eg 'act_34th_HB0016_0340' */
+  ActionId: string;
+  BillId: string;
+  LegislatureNumber: number;
+  /** The order things happened in. Has gaps. */
+  ActionSequence: number;
+  /** The day it was printed in the Journal; the governor's actions happen some days earlier and say so in ActionText. */
+  ActionDate: string;
+  ActionChamber: 'H' | 'S';
+  /** The kind of action, eg '020' when a bill passes a chamber. */
+  ActionCode: string;
+  /** Abbreviated, eg 'STA RPT CS(STA) NEW TITLE 4DP 2DNP 1NR'. */
+  ActionText: string;
+  ActionJournalPage: number | null;
+}
+
+/** A legislator or committee sponsoring a bill. */
+export interface SponsorRow {
+  /** eg 'spo_34th_HB0016_01' */
+  SponsorId: string;
+  BillId: string;
+  LegislatureNumber: number;
+  SponsorSequence: number;
+  /** eg 'Schrage', or 'Rules by Request of the Governor' */
+  SponsorName: string;
+  /** False for cosponsors and cross sponsors. */
+  SponsorIsPrime: boolean;
+  SponsorChamber: 'H' | 'S';
+  /** Null for committees. */
+  MemberId: string | null;
 }
 
 export interface JournalRow {

@@ -48,9 +48,7 @@ export function VoteCards(props: { votes: VoteRow[] }) {
  */
 
 function billCell(id: string | null | undefined, number: string | null | undefined, title: string | null | undefined) {
-  return id
-    ? `<a class="b" href="${paths.bill(id)}">${esc(number)}</a> <span class="mu">${esc(title)}</span>`
-    : '<span class="mu">None</span>';
+  return id ? `<a class="b" href="${paths.bill(id)}">${esc(number)}</a> <span class="mu">${esc(title)}</span>` : '';
 }
 
 export function VotesTable(props: { votes: VoteRow[]; showBill?: boolean }) {
@@ -169,12 +167,9 @@ export function MemberVotesTable(props: { votes: MemberVote[] }) {
     props.votes
       .map(
         (v) =>
-          `<tr><td class="nw">${date(v.date, 'short')}</td><td>${billCell(v.billId, v.billNumber, v.billTitle)}</td><td><a href="${paths.vote(
+          `<tr><td class="nw">${date(v.date, 'short')}</td><td><span class="ch ch-${v.choice}">${CHOICE[v.choice]}</span></td><td>${billCell(v.billId, v.billNumber, v.billTitle)}</td><td><a href="${paths.vote(
             v.id,
-          )}">${esc(voteMotion(v.title))}</a></td><td><span class="ch ch-${v.choice}">${CHOICE[v.choice]}</span></td><td class="nw">${tally(
-            v.y,
-            v.n,
-          )}</td></tr>`,
+          )}">${esc(voteMotion(v.title))}</a></td><td class="nw">${tally(v.y, v.n)}</td></tr>`,
       )
       .join('');
   return (
@@ -183,9 +178,9 @@ export function MemberVotesTable(props: { votes: MemberVote[] }) {
         <thead>
           <tr>
             <th>Date</th>
+            <th>Vote</th>
             <th>Bill</th>
             <th>Motion</th>
-            <th>Their vote</th>
             <th>Yea–Nay</th>
           </tr>
         </thead>

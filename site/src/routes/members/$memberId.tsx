@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
-import { Breadcrumbs, Container, PageTitle, Pager, SearchBox, Section, Stat } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, RecordFoot, Pager, SearchBox, Section, Stat } from '~/components/site';
 import { MemberVotesTable } from '~/components/lists';
 import { fetchMember } from '~/server/fns';
 import { SITE_URL, akleg, chamberName, clip, fmt, legName, legYears, memberTitle, partyName } from '~/lib/format';
@@ -69,8 +69,6 @@ function MemberPage() {
     <Container>
       <Breadcrumbs crumbs={crumbsFor(m())} />
       <PageTitle
-        copyLink
-        freshness={m()}
         eyebrow={`${legName(m().legislature)} · ${legYears(m().legislature)}`}
         title={`${memberTitle(m().chamber)} ${m().name}`}
       >
@@ -135,6 +133,7 @@ function MemberPage() {
           href={(page) => href(path(m()), { choice: s().choice, q: s().q, page })}
         />
       </Section>
+      <RecordFoot record={m()} />
     </Container>
   );
 }

@@ -6,7 +6,7 @@ import {
   CHOICE,
   SITE_URL,
   akleg,
-  amendmentName,
+  amendmentNo,
   chamberName,
   legFull,
   legName,
@@ -104,11 +104,33 @@ function bill(b: Bill): string {
           JOURNAL_NOTE,
           '',
           ...b.amendments.flatMap((a) => [
-            `### ${chamberName(a.chamber)} amendment ${amendmentName(a)}, ${a.date}, by ${a.offeredBy}: ${a.outcome ?? 'outcome not found'}`,
+            `### ${chamberName(a.chamber)} amendment ${amendmentNo(a)}, ${a.date}, by ${a.offeredBy}: ${a.outcome ?? 'outcome not found'}`,
             '',
             a.text ? journalText(a.text) : 'Text not found.',
             '',
           ]),
+        ]
+      : []),
+    ...(b.sponsors.length
+      ? [
+          '## Sponsors',
+          '',
+          ...b.sponsors.map(
+            (x) =>
+              `- ${x.memberId ? link(`${memberTitleShort(x.chamber)} ${x.name}`, paths.member(x.memberId)) : `${chamberName(x.chamber)} ${x.name}`}${x.party ? ` (${x.party})` : ''}${x.prime ? ', prime sponsor' : ''}`,
+          ),
+          '',
+        ]
+      : []),
+    ...(b.actions.length
+      ? [
+          `## Recorded actions (${b.actions.length})`,
+          '',
+          table(
+            ['Journal date', 'Chamber', 'Action'],
+            b.actions.map((x) => [x.date, chamberName(x.chamber), x.text]),
+          ),
+          '',
         ]
       : []),
     `## Floor votes (${b.votes.length})`,

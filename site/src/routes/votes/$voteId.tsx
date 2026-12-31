@@ -1,22 +1,35 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, PageTitle, PartyBadge, Section, TallyBar } from '~/components/site';
-import { JournalText } from '~/components/journal';
+import {
+  Breadcrumbs,
+  Clamp,
+  Container,
+  PageTitle,
+  PartyBadge,
+  RecordFoot,
+  Section,
+  TallyBar,
+  TallyText,
+} from '~/components/site';
+import { AmendmentDiff, Fold, JournalText } from '~/components/journal';
 import { fetchVote } from '~/server/fns';
 import {
   CHOICE,
   SITE_URL,
+  billTitle,
   chamberName,
   clip,
   date,
   legName,
-  memberTitleShort,
+  offeredByShort,
+  officialTitle,
   partyPlural,
+  voteKind,
   voteMotion,
   voteVersion,
 } from '~/lib/format';
 import { byParty, voteSummary as summary } from '~/lib/summaries';
+import { explain, journalStory, resultWord, total, votePassed } from '~/lib/votes';
 import { seo } from '~/lib/seo';
 import type { Choice, Vote } from '~/lib/types';
 import { href } from '~/lib/search';
@@ -24,7 +37,9 @@ import { href } from '~/lib/search';
 const crumbsFor = (v: Vote) => [
   { name: 'Home', path: '/' },
   { name: legName(v.legislature), path: `/legislatures/${v.legislature}` },
-  { name: 'Votes', path: href('/votes', { legislature: v.legislature }) },
+  v.billId
+    ? { name: v.billNumber!, path: `/bills/${encodeURIComponent(v.billId)}` }
+    : { name: 'Votes', path: href('/votes', { legislature: v.legislature }) },
   { name: `${chamberName(v.chamber)} vote ${v.number}`, path: `/votes/${encodeURIComponent(v.id)}` },
 ];
 
@@ -61,117 +76,110 @@ const ORDER: Choice[] = ['Y', 'N', 'E', 'A'];
 function VotePage() {
   const v = Route.useLoaderData();
   const group = (c: Choice) => v().choices.filter((x) => x.choice === c);
+  const kind = () => voteKind(v().title);
+  const passed = () => votePassed(v());
+  const story = () => journalStory(v().journalText ?? '', v().title);
   return (
     <Container>
-      <Breadcrumbs crumbs={crumbsFor(v())} />
+      <Breadcrumbs crumbs={crumbsFor(v()).slice(1)} />
       <PageTitle
-        copyLink
-        freshness={v()}
-        eyebrow={`${chamberName(v().chamber)} roll call ${v().number} · ${date(v().date)}`}
-        title={
-          <>
-            <Show when={v().billId} fallback={voteMotion(v().title)}>
-              {v().billNumber}: {voteMotion(v().title)}
-            </Show>
-          </>
-        }
-      >
-        {summary(v())}
-      </PageTitle>
-      <div class="grid max-w-3xl gap-3 rounded-xl border bg-card p-5">
-        <div class="flex flex-wrap gap-6 font-display text-lg font-bold tabular-nums">
-          <span class="text-yea">{v().y} Yea</span>
-          <span class="text-nay">{v().n} Nay</span>
-          <span class="text-muted-foreground">{v().e} Excused</span>
-          <span class="text-muted-foreground">{v().a} Absent</span>
+        title={heading(v())}
+        eyebrow={`${v().joint ? `Joint session, ${chamberName(v().chamber)}` : chamberName(v().chamber)} vote · ${date(v().date)}`}
+      />
+      <div class="grid max-w-3xl gap-3">
+        <div class="flex flex-wrap items-baseline gap-x-3 font-display text-xl font-bold tabular-nums">
+          <Show when={resultWord(v())}>{(w) => <span class={passed() ? 'text-yea' : 'text-nay'}>{w()}</span>}</Show>
+          <span>
+            {total(v()).y}–{total(v()).n}
+          </span>
+          <Show when={v().e + v().a}>
+            <span class="text-sm font-normal text-muted-foreground">{v().e + v().a} absent or excused</span>
+          </Show>
         </div>
-        <TallyBar {...v()} class="h-3" />
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 text-sm">
-          <Show when={v().billId}>
-            <dt class="text-muted-foreground">Bill</dt>
-            <dd>
-              <Link to="/bills/$billId" params={{ billId: v().billId! }}>
-                {v().billNumber}
-              </Link>{' '}
-              {v().billTitle}
-            </dd>
+        <TallyBar {...v()} {...total(v())} class="h-3" />
+        <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <Show when={v().joint}>
+            <span class="text-muted-foreground">{chamberName(v().chamber)} only:</span>
           </Show>
-          <Show when={voteVersion(v().title)}>
-            <dt class="text-muted-foreground">Version voted on</dt>
-            <dd>
-              <Show when={v().version} fallback={voteVersion(v().title)}>
-                {(ver) => (
-                  <>
-                    <Link to="/bill-versions/$versionId" params={{ versionId: ver().id }}>
-                      {ver().name}
-                    </Link>
-                    <Show when={ver().name !== voteVersion(v().title)}> as amended ({voteVersion(v().title)})</Show>
-                  </>
-                )}
-              </Show>
-            </dd>
-          </Show>
-          <Show when={v().amendment}>
-            <dt class="text-muted-foreground">Amendment</dt>
-            <dd>
-              No. {v().amendment}
-              <Show when={v().subAmendment}> (sub-amendment {v().subAmendment})</Show>
-            </dd>
-          </Show>
-          <Show when={v().question}>
-            <dt class="text-muted-foreground">Question</dt>
-            <dd>{v().question}</dd>
-          </Show>
-          <Show when={v().outcome}>
-            <dt class="text-muted-foreground">Result</dt>
-            <dd>{v().outcome}</dd>
-          </Show>
-          <Show when={v().description}>
-            <dt class="text-muted-foreground">Description</dt>
-            <dd>{v().description}</dd>
-          </Show>
-        </dl>
+          <For each={byParty(v())}>
+            {([p, r]) => (
+              <span>
+                {partyPlural(p === '?' ? null : p)} <TallyText y={r.Y} n={r.N} e={r.E} a={r.A} />
+              </span>
+            )}
+          </For>
+        </p>
+        <Show when={v().joint}>
+          {(j) => (
+            <p class="text-sm">
+              {chamberName(v().chamber)} {v().y}–{v().n},{' '}
+              <Link to="/votes/$voteId" params={{ voteId: j().id }}>
+                {chamberName(j().chamber)} {j().y}–{j().n}
+              </Link>
+            </p>
+          )}
+        </Show>
+        <Show when={explain(v())}>{(t) => <p class="text-sm text-muted-foreground">{t()}</p>}</Show>
+        <Show when={v().description}>
+          <p class="text-sm">{v().description}</p>
+        </Show>
       </div>
 
-      <Show when={v().journalText}>
-        <Section title="What was voted on">
-          <p class="mb-3 max-w-3xl text-sm text-muted-foreground">
-            From the {chamberName(v().chamber)} Journal. In amendments, underlined words would be added to existing law
-            and words in [BRACKETED CAPITALS] removed.{' '}
-            <Show when={v().journalUrl}>
-              <a href={v().journalUrl!} rel="external">
-                That day's Journal (PDF) ↗
-              </a>
-            </Show>
-          </p>
-          <JournalText text={v().journalText!} />
+      <Show when={v().amended?.text}>
+        <Section title={kind() === 'amendment' ? 'What it would change' : 'The amendment in question'}>
+          <p class="-mt-2 text-sm text-muted-foreground">Offered by {offeredByShort(v().amended!.offeredBy)}</p>
+          <Show when={/as amended/i.test(v().title ?? '')}>
+            <p class="mb-2 text-sm text-muted-foreground">
+              Shown as first offered, before it was amended. The{' '}
+              <Link to="/bills/$billId" params={{ billId: v().billId! }}>
+                bill’s history
+              </Link>{' '}
+              has the changes.
+            </p>
+          </Show>
+          <AmendmentDiff text={v().amended!.text!} />
         </Section>
       </Show>
 
-      <Section title="By party">
-        <div class="max-w-xl">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Party</TableHead>
-                <For each={ORDER}>{(c) => <TableHead class="text-right">{CHOICE[c]}</TableHead>}</For>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <For each={byParty(v())}>
-                {([p, r]) => (
-                  <TableRow>
-                    <TableCell>{partyPlural(p === '?' ? null : p)}</TableCell>
-                    <For each={ORDER}>{(c) => <TableCell class="text-right">{r[c]}</TableCell>}</For>
-                  </TableRow>
-                )}
-              </For>
-            </TableBody>
-          </Table>
-        </div>
-      </Section>
+      <Show when={kind() === 'other' && !v().amended?.text && story().length}>
+        <Section title="What happened">
+          <div class="grid max-w-3xl gap-2 text-[15px] leading-relaxed">
+            <For each={story().slice(-6)}>{(p) => <p>{p}</p>}</For>
+          </div>
+        </Section>
+      </Show>
 
-      <Section title="How each legislator voted">
+      <Show when={v().billId}>
+        <Section title="The bill">
+          <div class="grid max-w-3xl gap-2 text-[15px] leading-relaxed">
+            <p>
+              <Link to="/bills/$billId" params={{ billId: v().billId! }} class="font-medium">
+                {v().billNumber}
+              </Link>{' '}
+              {billTitle(v().billTitle)}
+            </p>
+            <Show when={v().version}>
+              {(ver) => (
+                <>
+                  <Clamp long={ver().title.length > 280} lines={3} class="text-sm text-muted-foreground">
+                    {officialTitle(ver().title)}
+                  </Clamp>
+                  <p class="text-sm">
+                    <Link to="/bill-versions/$versionId" params={{ versionId: ver().id }}>
+                      Read the text voted on
+                    </Link>
+                    <Show when={ver().name !== voteVersion(v().title)}>
+                      <span class="text-muted-foreground"> (before floor amendments)</span>
+                    </Show>
+                  </p>
+                </>
+              )}
+            </Show>
+          </div>
+        </Section>
+      </Show>
+
+      <Section title={v().joint ? `Who voted how in the ${chamberName(v().chamber)}` : 'Who voted how'}>
         <div class="grid gap-4 md:grid-cols-2">
           <For each={ORDER.filter((c) => group(c).length)}>
             {(c) => (
@@ -187,7 +195,7 @@ function VotePage() {
                       <li class="flex items-center gap-2">
                         <PartyBadge party={m.party} />
                         <Link to="/members/$memberId" params={{ memberId: m.memberId }}>
-                          {memberTitleShort(v().chamber)} {m.name}
+                          {m.name}
                         </Link>
                         <span class="text-xs text-muted-foreground">{m.district}</span>
                       </li>
@@ -199,6 +207,27 @@ function VotePage() {
           </For>
         </div>
       </Section>
+
+      <Show when={kind() === 'confirmation' && !v().journalText}>
+        <p class="mt-8 text-sm text-muted-foreground">
+          The Legislature prints confirmation votes in a supplement to the Journal, which we don’t have.
+        </p>
+      </Show>
+      <Show when={v().journalText}>
+        <div class="mt-8 max-w-4xl border-t">
+          <Fold summary="Original Journal text">
+            <JournalText text={v().journalText!} url={v().journalUrl} />
+          </Fold>
+        </div>
+      </Show>
+      <RecordFoot record={v()} />
     </Container>
   );
+}
+
+function heading(v: Vote): string {
+  const motion = voteMotion(v.title);
+  const named = v.billNumber ?? voteVersion(v.title);
+  if (!named) return motion;
+  return `${named}: ${motion}`;
 }

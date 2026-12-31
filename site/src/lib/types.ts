@@ -122,6 +122,24 @@ export interface Amendment {
   journalUrl: string | null;
 }
 
+/** A step in the bill's history, in the Legislature's own shorthand. */
+export interface BillAction {
+  /** The day the Journal printed it. */
+  date: string;
+  chamber: Chamber;
+  code: string;
+  text: string;
+}
+
+export interface Sponsor {
+  name: string;
+  chamber: Chamber;
+  prime: boolean;
+  /** Null for committees. */
+  memberId: string | null;
+  party: string | null;
+}
+
 export interface Bill extends Freshness {
   id: string;
   legislature: number;
@@ -135,6 +153,8 @@ export interface Bill extends Freshness {
   /** The latest sponsor statement. `statement` is null when it's a scan or a Word file. */
   statementUrl: string | null;
   statement: string | null;
+  sponsors: Sponsor[];
+  actions: BillAction[];
   amendments: Amendment[];
   versions: VersionRow[];
   votes: VoteRow[];
@@ -172,7 +192,11 @@ export interface Vote extends Omit<VoteRow, 'changed'>, Freshness {
   legislature: number;
   amendmentId: string | null;
   /** The bill version voted on, or the one being amended. */
-  version: { id: string; name: string } | null;
+  version: { id: string; name: string; /** The official title, 'An Act ...' */ title: string } | null;
+  /** The amendment voted on. */
+  amended: { offeredBy: string; text: string | null } | null;
+  /** The other chamber's half of a joint session's vote. */
+  joint: { id: string; chamber: Chamber; y: number; n: number } | null;
   /** From the Journal; null when the vote wasn't found there. */
   question: string | null;
   outcome: string | null;

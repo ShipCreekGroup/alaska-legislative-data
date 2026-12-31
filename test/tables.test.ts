@@ -377,6 +377,64 @@ describe('createTables', () => {
     );
   });
 
+  it('returns the actions on a bill and its sponsors', async () => {
+    const queries: string[] = [];
+    const found = {
+      ...bill('HB   1'),
+      Actions: [
+        {
+          Text: 'AM NO 1 FAILED Y17 N21 ',
+          Chamber: 'H',
+          JrnDate: '2025-04-25',
+          JrnPage: '0884',
+          Code: '013',
+          Seq: '0170',
+        },
+        { Text: 'READ THE FIRST TIME', Chamber: 'H', JrnDate: '2025-01-22', JrnPage: '0044', Code: '001', Seq: '0010' },
+      ],
+      Sponsors: [
+        {
+          SponsorSeq: '01',
+          Chamber: 'H',
+          Name: 'LEE',
+          isPrime: true,
+          SponsoringMember: { Code: 'LEE' },
+          Requestor: '',
+        },
+        { SponsorSeq: '02', Chamber: 'H', Name: 'RULES', isPrime: false, SponsoringMember: null, Requestor: '' },
+      ],
+    };
+    const t = createTables(
+      createBasis({
+        fetch: fakeFetch((_, init) => {
+          queries.push(init.headers['X-Alaska-Legislature-Basis-Query'] ?? '');
+          return response(JSON.stringify({ Basis: { Bills: [found] } }));
+        }),
+        sleep: noSleep,
+        logger: silent,
+      }),
+      { curated, logger: silent },
+    );
+    const { actions, sponsors } = await t.billActions({ legislature: 34, bills: ['HB 1'] });
+    assert.equal(queries.length, 1);
+    assert.match(queries[0]!, /bill=HB 1\b.*actions.*sponsors/);
+    assert.deepEqual(
+      actions.map((a) => [a.ActionId, a.ActionText, a.ActionJournalPage]),
+      [
+        ['act_34th_HB0001_0010', 'READ THE FIRST TIME', 44],
+        ['act_34th_HB0001_0170', 'AM NO 1 FAILED Y17 N21', 884],
+      ],
+    );
+    assert.deepEqual(
+      sponsors.map((s) => [s.SponsorId, s.SponsorName, s.SponsorIsPrime, s.MemberId]),
+      [
+        ['spo_34th_HB0001_01', 'LEE', true, 'mem_34th_H_ann-lee-33rd'],
+        ['spo_34th_HB0001_02', 'RULES', false, null],
+      ],
+    );
+    assert.deepEqual(await t.billActions({ legislature: 18, bills: ['HB 1'] }), { actions: [], sponsors: [] });
+  });
+
   it('uses the bundled lists by default', async () => {
     const t = createTables(createBasis({ fetch }));
     assert.ok((await t.people()).length > 500);

@@ -102,33 +102,50 @@ export function Breadcrumbs(props: { crumbs: Crumb[] }) {
   );
 }
 
-export function PageTitle(props: {
-  eyebrow?: JSX.Element;
-  title: JSX.Element;
-  /** Record pages show a button that copies the page's address. */
-  copyLink?: boolean;
-  /** Record pages say when their data last changed. */
-  freshness?: Freshness;
-  children?: JSX.Element;
-}) {
+export function PageTitle(props: { eyebrow?: JSX.Element; title: JSX.Element; children?: JSX.Element }) {
   return (
     <div class="mb-6 grid gap-2">
       <Show when={props.eyebrow}>
-        <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{props.eyebrow}</div>
+        <div class="text-sm text-muted-foreground">{props.eyebrow}</div>
       </Show>
-      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <h1 class="text-3xl font-extrabold leading-tight">{props.title}</h1>
-        <Show when={props.copyLink || props.freshness}>
-          <div class="flex shrink-0 items-center gap-3">
-            <Show when={props.freshness}>{(f) => <RecordFreshness record={f()} />}</Show>
-            <Show when={props.copyLink}>
-              <CopyLinkButton />
-            </Show>
-          </div>
-        </Show>
-      </div>
+      <h1 class="text-3xl leading-tight font-extrabold">{props.title}</h1>
       <Show when={props.children}>
         <div class="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{props.children}</div>
+      </Show>
+    </div>
+  );
+}
+
+/** Where a record comes from and how current it is, for the few who need it. */
+export function RecordFoot(props: { record: Freshness; children?: JSX.Element }) {
+  return (
+    <footer class="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm text-muted-foreground">
+      {props.children}
+      <CopyLinkButton />
+      <Show when={props.record.changed}>
+        <RecordFreshness record={props.record} />
+      </Show>
+    </footer>
+  );
+}
+
+/** Long text cut to a few lines until asked for. All of it is in the page for search engines. */
+export function Clamp(props: { long: boolean; lines?: 3 | 6; children: JSX.Element; class?: string }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div>
+      <div class={cn(props.class, props.long && !open() && (props.lines === 3 ? 'line-clamp-3' : 'line-clamp-6'))}>
+        {props.children}
+      </div>
+      <Show when={props.long}>
+        <button
+          type="button"
+          class="mt-1 cursor-pointer text-sm text-link hover:underline"
+          aria-expanded={open()}
+          onClick={() => setOpen(!open())}
+        >
+          {open() ? 'Show less' : 'Show all'}
+        </button>
       </Show>
     </div>
   );

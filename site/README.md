@@ -7,20 +7,25 @@ Built with TanStack Start (SolidJS), TanStack Router, Tailwind and shadcn-style 
 
 ## Pages
 
-| Path                                                           | What                                                                |
-| -------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `/bills/<BillId>`                                              | A bill, its sponsor statement, versions, floor amendments and votes |
-| `/bill-versions/<BillVersionId>`                               | Full text of one version                                            |
-| `/votes/<VoteId>`                                              | One roll call: what was voted on, who voted how, party breakdown    |
-| `/members/<MemberId>`                                          | One legislator's term and voting record                             |
-| `/people/<PersonId>`                                           | One legislator's whole career                                       |
-| `/legislatures/<n>`                                            | One legislature                                                     |
-| `/bills`, `/votes`, `/legislators`, `/people`, `/legislatures` | Lists, filterable by legislature and searchable                     |
-| `/data/<type>/<id>.json`                                       | The JSON behind any record page                                     |
-| `/sitemap.xml`, `/robots.txt`, `/llms.txt`                     | For search engines and language models                              |
-| `/ask`, `/developers`                                          | Prompt for AI assistants; downloads and the live API builder        |
+| Path                                                           | What                                                             |
+| -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `/bills/<BillId>`                                              | A bill: where it stands, why, and its history in one timeline    |
+| `/bill-versions/<BillVersionId>`                               | Full text of one version                                         |
+| `/votes/<VoteId>`                                              | One roll call: what was voted on, who voted how, party breakdown |
+| `/members/<MemberId>`                                          | One legislator's term and voting record                          |
+| `/people/<PersonId>`                                           | One legislator's whole career                                    |
+| `/legislatures/<n>`                                            | One legislature                                                  |
+| `/bills`, `/votes`, `/legislators`, `/people`, `/legislatures` | Lists, filterable by legislature and searchable                  |
+| `/data/<type>/<id>.json`                                       | The JSON behind any record page                                  |
+| `/sitemap.xml`, `/robots.txt`, `/llms.txt`                     | For search engines and language models                           |
+| `/ask`, `/developers`                                          | Prompt for AI assistants; downloads and the live API builder     |
 
 Every page has a title, description, canonical URL, breadcrumbs and schema.org JSON-LD.
+
+What the pages say in plain English is worked out in `src/lib`, in modules without imports from the
+app so that Node can test them: `motion.ts` (names a vote), `votes.ts` (its result and what it
+takes to win), `amendment.ts` (an amendment's text as a diff), `timeline.ts` (a bill's actions,
+amendments and votes in one list, and its status) and `statement.ts` (the sponsor's argument without the letterhead).
 
 ## Run locally
 

@@ -1,16 +1,20 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
 import { Badge } from '~/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
-import { VotesTable } from '~/components/lists';
+import { buttonVariants } from '~/components/ui/button';
+import { Breadcrumbs, Clamp, Container, PageTitle, RecordFoot, Section } from '~/components/site';
 import { BillSubjects } from '~/components/subjects';
-import { JournalText } from '~/components/journal';
+import { Fold } from '~/components/journal';
+import { Timeline } from '~/components/timeline';
 import { fetchBill } from '~/server/fns';
-import { SITE_URL, akleg, amendmentName, chamberName, clip, date, legName, legYears } from '~/lib/format';
+import { SITE_URL, akleg, billTitle, clip, date, legName, memberTitleShort, officialTitle } from '~/lib/format';
+import { paths } from '~/lib/paths';
+import { statementBody } from '~/lib/statement';
+import { billStatus, properNames, timeline } from '~/lib/timeline';
+import { cn } from '~/lib/utils';
 import { billSummary as summary } from '~/lib/summaries';
 import { seo } from '~/lib/seo';
-import type { Bill } from '~/lib/types';
+import type { Bill, Sponsor } from '~/lib/types';
 import { href } from '~/lib/search';
 
 const crumbsFor = (b: Bill) => [
@@ -57,135 +61,188 @@ export const Route = createFileRoute('/bills/$billId')({
   component: BillPage,
 });
 
+const TONE = { good: 'yea', bad: 'nay' } as const;
+
 function BillPage() {
   const b = Route.useLoaderData();
+  const status = () => billStatus(b(), new Date().toISOString().slice(0, 10));
+  const latest = () => b().versions.at(-1);
+  const official = () => latest() && officialTitle(latest()!.title);
+  const primes = () => b().sponsors.filter((s) => s.prime);
+  const others = () => b().sponsors.filter((s) => !s.prime);
+  const events = () => timeline(b());
   return (
     <Container>
-      <Breadcrumbs crumbs={crumbsFor(b())} />
+      <Breadcrumbs crumbs={crumbsFor(b()).slice(1)} />
       <PageTitle
-        copyLink
-        freshness={b()}
-        eyebrow={`${legName(b().legislature)} · ${legYears(b().legislature)}`}
         title={
           <>
-            {b().number} <span class="font-semibold text-muted-foreground">{b().title}</span>
+            {b().number} <span class="font-semibold text-muted-foreground">{billTitle(b().title)}</span>
           </>
         }
-      >
-        {summary(b())}
-      </PageTitle>
-      <Show when={b().vetoed}>
-        <Badge variant="nay" class="mb-3">
-          Vetoed
-        </Badge>
-      </Show>
-      <Show when={b().subjects?.length}>
-        <BillSubjects
-          subjects={b().subjects!}
-          link={(subject) => href('/bills', { legislature: b().legislature, subject })}
-        />
-      </Show>
-      <p class="mt-4 text-sm">
-        <a href={akleg.bill(b().legislature, b().number)} rel="external">
-          Official bill page on akleg.gov ↗
-        </a>
-      </p>
-
-      <Show when={b().statementUrl}>
-        <Section title="Sponsor statement">
-          <p class="mb-3 text-sm">
-            <a href={b().statementUrl!} rel="external">
-              Original document on akleg.gov ↗
-            </a>
-          </p>
-          <Show when={b().statement}>
-            <div class="max-w-3xl rounded-xl border bg-card p-5 text-sm leading-relaxed whitespace-pre-line">
-              {b().statement}
-            </div>
-          </Show>
-        </Section>
-      </Show>
-
-      <Section title={`Versions (${b().versions.length})`}>
-        <Show
-          when={b().versions.length}
-          fallback={<p class="text-muted-foreground">No versions of this bill are recorded.</p>}
-        >
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Version</TableHead>
-                <TableHead>Introduced</TableHead>
-                <TableHead>Passed House</TableHead>
-                <TableHead>Passed Senate</TableHead>
-                <TableHead>PDF</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <For each={b().versions}>
-                {(v) => (
-                  <TableRow>
-                    <TableCell class="font-medium">
-                      <Link to="/bill-versions/$versionId" params={{ versionId: v.id }}>
-                        {v.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{date(v.introDate, 'short')}</TableCell>
-                    <TableCell>{v.passedHouse ? date(v.passedHouse, 'short') : '—'}</TableCell>
-                    <TableCell>{v.passedSenate ? date(v.passedSenate, 'short') : '—'}</TableCell>
-                    <TableCell>
-                      <a href={v.pdfUrl} rel="external">
-                        PDF
-                      </a>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </For>
-            </TableBody>
-          </Table>
+      />
+      <div class="grid max-w-3xl gap-3">
+        <Show when={status()}>
+          {(s) => (
+            <p class="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant={s().tone ? TONE[s().tone!] : 'secondary'} class="text-sm">
+                {s().text}
+              </Badge>
+              <Show when={s().date}>
+                <span class="text-muted-foreground">{date(s().date)}</span>
+              </Show>
+            </p>
+          )}
         </Show>
-      </Section>
-
-      <Show when={b().amendments.length}>
-        <Section title={`Floor amendments (${b().amendments.length})`}>
-          <div class="grid max-w-4xl gap-2">
-            <For each={b().amendments}>
-              {(a) => (
-                <details id={a.id} class="rounded-xl border bg-card px-4 py-3">
-                  <summary class="cursor-pointer text-sm">
-                    <span class="font-medium">
-                      {chamberName(a.chamber)} {amendmentName(a)}
-                    </span>{' '}
-                    by {a.offeredBy}, {date(a.date, 'short')}
-                    <Show when={a.outcome}>: {a.outcome}</Show>
-                  </summary>
-                  <div class="mt-3">
-                    <Show when={a.text} fallback={<p class="text-sm text-muted-foreground">Text not found.</p>}>
-                      <JournalText text={a.text!} />
-                    </Show>
-                    <Show when={a.journalUrl}>
-                      <p class="mt-2 text-sm">
-                        <a href={a.journalUrl!} rel="external">
-                          That day's Journal (PDF) ↗
-                        </a>
-                      </p>
-                    </Show>
-                  </div>
-                </details>
+        <Show when={primes().length}>
+          <div class="text-sm">
+            Sponsored by{' '}
+            <For each={primes()}>
+              {(s, i) => (
+                <>
+                  {i() ? ', ' : ''}
+                  <SponsorName sponsor={s} />
+                </>
               )}
             </For>
+            <Show when={others().length}>
+              <details class="text-sm [&:not([open])]:inline-block">
+                <summary class="ml-1 cursor-pointer list-none text-link hover:underline">
+                  and {others().length} cosponsor{others().length === 1 ? '' : 's'}
+                </summary>
+                <span class="block pt-1 text-muted-foreground">
+                  <For each={others()}>
+                    {(s, i) => (
+                      <>
+                        {i() ? ', ' : ''}
+                        <SponsorName sponsor={s} />
+                      </>
+                    )}
+                  </For>
+                </span>
+              </details>
+            </Show>
+          </div>
+        </Show>
+        <Show when={official()}>
+          {(t) => (
+            <Clamp long={t().length > 280} lines={3} class="text-[15px] leading-relaxed">
+              {t()}
+            </Clamp>
+          )}
+        </Show>
+        <Show when={latest()}>
+          {(v) => (
+            <p>
+              <a
+                href={v().hasText ? paths.version(v().id) : v().pdfUrl}
+                class={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'no-underline')}
+              >
+                {v().hasText ? 'Read the bill' : 'Read the bill (PDF)'}
+              </a>
+            </p>
+          )}
+        </Show>
+      </div>
+
+      <Show when={b().statementUrl}>
+        <Section title="Why the sponsor wants it">
+          <div class="max-w-3xl text-[15px] leading-relaxed">
+            <Show
+              when={b().statement}
+              fallback={
+                <a href={b().statementUrl!} rel="external">
+                  Read the sponsor’s statement ↗
+                </a>
+              }
+            >
+              <Statement text={b().statement!} url={b().statementUrl!} />
+            </Show>
           </div>
         </Section>
       </Show>
 
-      <Section title={`Floor votes (${b().votes.length})`}>
+      <Section title="History">
         <Show
-          when={b().votes.length}
-          fallback={<p class="text-muted-foreground">No House or Senate floor votes on this bill are recorded.</p>}
+          when={events().length}
+          fallback={<p class="text-muted-foreground">No actions on this bill are recorded.</p>}
         >
-          <VotesTable votes={b().votes} showBill={false} />
+          <Timeline events={events()} />
         </Show>
       </Section>
+
+      <div class="mt-10 max-w-4xl border-t">
+        <Show when={b().versions.length}>
+          <Fold summary={`All versions (${b().versions.length})`}>
+            <ul class="grid gap-1.5 text-sm">
+              <For each={b().versions}>
+                {(v) => (
+                  <li class="flex flex-wrap gap-x-4">
+                    <Link to="/bill-versions/$versionId" params={{ versionId: v.id }} class="font-medium">
+                      {v.name}
+                    </Link>
+                    <span class="text-muted-foreground">
+                      {[
+                        date(v.introDate, 'short'),
+                        v.passedHouse && `passed House ${date(v.passedHouse, 'short')}`,
+                        v.passedSenate && `passed Senate ${date(v.passedSenate, 'short')}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    <a href={v.pdfUrl} rel="external">
+                      PDF ↗
+                    </a>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Fold>
+        </Show>
+        <Show when={b().subjects?.length}>
+          <Fold summary={`Subjects (${b().subjects!.length})`}>
+            <BillSubjects
+              subjects={b().subjects!}
+              link={(subject) => href('/bills', { legislature: b().legislature, subject })}
+            />
+          </Fold>
+        </Show>
+      </div>
+      <RecordFoot record={b()}>
+        <a href={akleg.bill(b().legislature, b().number)} rel="external">
+          Official page on akleg.gov ↗
+        </a>
+      </RecordFoot>
     </Container>
+  );
+}
+
+function SponsorName(props: { sponsor: Sponsor }) {
+  const s = () => props.sponsor;
+  return (
+    <Show
+      when={s().memberId}
+      fallback={`${s().chamber === 'H' ? 'House' : 'Senate'} ${properNames(s().name)} Committee`}
+    >
+      <Link to="/members/$memberId" params={{ memberId: s().memberId! }}>
+        {memberTitleShort(s().chamber)} {s().name}
+      </Link>
+      <Show when={s().party}> ({s().party})</Show>
+    </Show>
+  );
+}
+
+/** Starts at the argument itself; the letterhead above it is in the original. */
+function Statement(props: { text: string; url: string }) {
+  const body = () => statementBody(props.text);
+  return (
+    <>
+      <Clamp long={body().join(' ').length > 500} lines={6}>
+        <For each={body()}>{(p) => <p class="mb-2 last:mb-0">{p}</p>}</For>
+      </Clamp>
+      <a class="mt-1 inline-block text-sm" href={props.url} rel="external">
+        Original document ↗
+      </a>
+    </>
   );
 }

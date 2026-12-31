@@ -96,10 +96,10 @@ describe('journal roll calls', () => {
       ].join('\n\n'),
     );
     assert.deepEqual(
-      rollCalls.map((r) => [r.yeas, r.question]),
+      rollCalls.map((r) => [r.yeas, r.question, r.outcome]),
       [
-        [14, 'Shall SSCR 1 pass the Legislature?'],
-        [18, 'Shall SSCR 1 pass the Legislature?'],
+        [14, 'Shall SSCR 1 pass the Legislature?', 'And so, SSCR 1 failed to pass.'],
+        [18, 'Shall SSCR 1 pass the Legislature?', 'And so, SSCR 1 failed to pass.'],
       ],
     );
   });

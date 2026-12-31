@@ -61,6 +61,16 @@ if (!hasJournal) {
     CREATE TEMP TABLE amendments_history AS SELECT BillId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM amendments;
   `);
 }
+if (!(await hasTable('actions_history'))) {
+  await conn.run(`
+    CREATE TEMP TABLE actions AS SELECT NULL::VARCHAR AS BillId, NULL::INTEGER AS ActionSequence, NULL::DATE AS ActionDate,
+      NULL::VARCHAR AS ActionChamber, NULL::VARCHAR AS ActionCode, NULL::VARCHAR AS ActionText WHERE false;
+    CREATE TEMP TABLE sponsors AS SELECT NULL::VARCHAR AS BillId, NULL::INTEGER AS SponsorSequence, NULL::VARCHAR AS SponsorName,
+      NULL::BOOLEAN AS SponsorIsPrime, NULL::VARCHAR AS SponsorChamber, NULL::VARCHAR AS MemberId WHERE false;
+    CREATE TEMP TABLE actions_history AS SELECT BillId, NULL::DATE AS ValidFrom, NULL::DATE AS ValidTo FROM actions;
+    CREATE TEMP TABLE sponsors_history AS SELECT * FROM actions_history;
+  `);
+}
 const statementFields = hasJournal
   ? `statementUrl: b.BillSponsorStatementUrl, statement: b.BillSponsorStatementText`
   : `statementUrl: NULL::VARCHAR, statement: NULL::VARCHAR`;
@@ -118,6 +128,7 @@ await conn.run(`
 // bill its versions and votes, and so on) happened after the record was first loaded: f is that
 // first load, d the latest event. Pages show "Changed <d>" or "Unchanged since <f>".
 await conn.run(`
+  CREATE TEMP MACRO bareTitle(t) AS regexp_replace(t, '^(HOUSE|SENATE)\\s*\\n|\\n(HOUSE|SENATE)\\s*$', '', 'g');
   CREATE TEMP MACRO changed_on(f, t) AS greatest(f, coalesce(t, f));
   CREATE TEMP TABLE ev_vote AS
     SELECT VoteId, changed_on(ValidFrom, ValidTo) AS d FROM votes_history
@@ -130,6 +141,8 @@ await conn.run(`
     SELECT BillId, changed_on(ValidFrom, ValidTo) AS d FROM bills_history
     UNION ALL SELECT BillId, changed_on(ValidFrom, ValidTo) FROM billVersions_history
     UNION ALL SELECT BillId, changed_on(ValidFrom, ValidTo) FROM amendments_history
+    UNION ALL SELECT BillId, changed_on(ValidFrom, ValidTo) FROM actions_history
+    UNION ALL SELECT BillId, changed_on(ValidFrom, ValidTo) FROM sponsors_history
     UNION ALL SELECT v.BillId, e.d FROM votes v JOIN ev_vote e USING (VoteId);
   CREATE TEMP TABLE ev_person AS
     SELECT PersonId, changed_on(ValidFrom, ValidTo) AS d FROM people_history
@@ -221,13 +234,21 @@ await writeDocs(
     SELECT a.BillId, list({id: a.AmendmentId, chamber: a.AmendmentChamber, number: a.AmendmentNumber, sub: a.AmendmentSubNumber,
       date: a.AmendmentDate, offeredBy: a.AmendmentOfferedBy, outcome: a.AmendmentOutcome, text: a.AmendmentText, journalUrl: j.JournalPdfUrl}
       ORDER BY a.AmendmentDate, a.AmendmentChamber, a.AmendmentNumber, a.AmendmentSubNumber NULLS FIRST, a.AmendmentId) AS amendments
-    FROM amendments a LEFT JOIN journals j USING (JournalId) GROUP BY 1)
+    FROM amendments a LEFT JOIN journals j USING (JournalId) GROUP BY 1),
+  ac AS (
+    SELECT BillId, list({date: ActionDate, chamber: ActionChamber, code: ActionCode, text: ActionText} ORDER BY ActionSequence) AS actions
+    FROM actions GROUP BY 1),
+  sp AS (
+    SELECT s.BillId, list({name: coalesce(w.PersonFullName, s.SponsorName), chamber: s.SponsorChamber, prime: s.SponsorIsPrime,
+      memberId: w.MemberId, party: w.MemberParty} ORDER BY s.SponsorSequence) AS sponsors
+    FROM sponsors s LEFT JOIN who w USING (MemberId) GROUP BY 1)
   SELECT b.BillId, to_json({id: b.BillId, legislature: b.LegislatureNumber, number: b.BillNumber, name: b.BillName,
       title: b.BillShortTitle, statusDate: b.BillStatusDate, subjects: bs.subjects, vetoed: b.BillVetoed,
       changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, ${statementFields},
+      sponsors: coalesce(sp.sponsors, []), actions: coalesce(ac.actions, []),
       amendments: coalesce(am.amendments, []), versions: coalesce(ver.versions, []), votes: coalesce(vt.votes, [])})::VARCHAR
   FROM bills b LEFT JOIN bsub bs USING (BillId) LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
-    LEFT JOIN am USING (BillId) LEFT JOIN ch_bill ch USING (BillId)
+    LEFT JOIN am USING (BillId) LEFT JOIN ac USING (BillId) LEFT JOIN sp USING (BillId) LEFT JOIN ch_bill ch USING (BillId)
 `,
 );
 
@@ -257,16 +278,30 @@ await writeDocs(
   -- mostly have no version of their own; then it's the version that was being amended.
   named AS (SELECT VoteId, BillId, trim(split_part(regexp_replace(VoteTitle, '^(HOUSE|SENATE)\\s*\\n', ''), chr(10), 1)) AS name FROM votes),
   ver AS (
-    SELECT n.VoteId, arg_min({id: bv.BillVersionId, name: bv.BillVersionName}, (bv.BillVersionName <> n.name, bv.BillVersionId)) AS version
+    SELECT n.VoteId, arg_min({id: bv.BillVersionId, name: bv.BillVersionName, title: bv.BillVersionTitle}, (bv.BillVersionName <> n.name, bv.BillVersionId)) AS version
     FROM named n JOIN billVersions bv
       ON bv.BillId = n.BillId AND bv.BillVersionName IN (n.name, regexp_replace(n.name, '\\s+am(\\s.*|\\(.*)?$', ''))
-    GROUP BY 1)
+    GROUP BY 1),
+  -- Joint sessions vote on confirmations, vetoes and executive orders by chamber, as two roll calls with one title.
+  jt AS (
+    SELECT a.VoteId, {id: b.VoteId, chamber: b.VoteChamber, y: b.y, n: b.n} AS joint
+    FROM vsum a JOIN vsum b ON a.LegislatureNumber = b.LegislatureNumber AND a.VoteDate = b.VoteDate AND a.VoteChamber <> b.VoteChamber
+      AND CASE
+        WHEN a.VoteTitle ILIKE '%override%' THEN b.VoteTitle ILIKE '%override%' AND a.BillId = b.BillId
+        -- The chambers' clerks spell and abbreviate differently, so names only have to be close.
+        WHEN regexp_matches(a.VoteTitle, 'confirm\\s*-', 'i') THEN regexp_matches(b.VoteTitle, 'confirm\\s*-', 'i')
+          AND jaro_winkler_similarity(regexp_extract(trim(lower(a.VoteTitle)), '([\\w''-]+)$'), regexp_extract(trim(lower(b.VoteTitle)), '([\\w''-]+)$')) > 0.93
+        ELSE regexp_matches(a.VoteTitle, '^(HOUSE|SENATE)\\s*\\n', 'i') AND bareTitle(a.VoteTitle) = bareTitle(b.VoteTitle)
+      END
+    QUALIFY row_number() OVER (PARTITION BY a.VoteId ORDER BY jaro_winkler_similarity(bareTitle(a.VoteTitle), bareTitle(b.VoteTitle)) DESC, b.VoteNumber) = 1)
   SELECT v.VoteId, to_json({id: v.VoteId, legislature: v.LegislatureNumber, chamber: v.VoteChamber, number: v.VoteNumber,
       date: v.VoteDate, title: v.VoteTitle, description: v.VoteDescription, billId: v.BillId, billNumber: v.BillNumber,
       billTitle: v.BillShortTitle, amendment: v.amendment, subAmendment: v.subAmendment, amendmentId: v.amendmentId,
       y: v.y, n: v.n, e: v.e, a: v.a, changed: CASE WHEN ch.d > ch.f THEN ch.d END, trackedSince: ch.f, version: ver.version,
+      amended: CASE WHEN am.AmendmentId IS NOT NULL THEN {offeredBy: am.AmendmentOfferedBy, text: am.AmendmentText} END, joint: jt.joint,
       ${journalFields}, journalUrl: j.JournalPdfUrl, choices: coalesce(c.choices, [])})::VARCHAR
-  FROM vsum v JOIN votes x USING (VoteId) LEFT JOIN ver USING (VoteId) LEFT JOIN journals j ON j.JournalId = ${voteJournalId} LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
+  FROM vsum v JOIN votes x USING (VoteId) LEFT JOIN ver USING (VoteId) LEFT JOIN jt USING (VoteId)
+    LEFT JOIN amendments am ON am.AmendmentId = v.amendmentId LEFT JOIN journals j ON j.JournalId = ${voteJournalId} LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
 `,
 );
 

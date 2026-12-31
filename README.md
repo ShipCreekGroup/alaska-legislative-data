@@ -1,6 +1,6 @@
 # Alaska Legislative Data
 
-Clean data on the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, full bill text, floor amendments, sponsor statements, and the House and Senate Journals. Covers legislatures **12–34** (roughly 1981–2026);
+Clean data on the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, full bill text, floor amendments, sponsors and their statements, every recorded action on a bill, and the House and Senate Journals. Covers legislatures **12–34** (roughly 1981–2026);
 
 We fetch and clean the data daily, keep the history of every row, and publish the results to the
 [releases page](https://github.com/ShipCreekGroup/alaska-legislative-data/releases).
@@ -70,14 +70,15 @@ const pdf = await website.file(secureUrl(bill.SponsorUrl)); // the sponsor state
 const documents = await website.billDocuments({ session: 33, bill: 'HB 50' });
 ```
 
-| Data                    | Where it comes from                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------- |
-| Bills, votes, members   | API                                                                                       |
-| Journals                | API: `sessions` with `journals;chamber=H;date=2025-04-25;fulltext=true`                   |
-| Floor amendments        | Read out of the Journal text (`src/tables/journal.ts`); the API has no endpoint for them  |
-| Sponsor statement links | API (`SponsorUrl`, only with `sponsors`) for the 34th; before it, the website's bill page |
-| Sponsor statements      | Website: `/basis/get_documents.asp`                                                       |
-| Bill text               | Website: `/basis/Bill/Plaintext`                                                          |
+| Data                    | Where it comes from                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| Bills, votes, members   | API                                                                                            |
+| Actions, sponsors       | API: `bills` with `actions` and `sponsors`, one bill at a time (a whole legislature times out) |
+| Journals                | API: `sessions` with `journals;chamber=H;date=2025-04-25;fulltext=true`                        |
+| Floor amendments        | Read out of the Journal text (`src/tables/journal.ts`); the API has no endpoint for them       |
+| Sponsor statement links | API (`SponsorUrl`, only with `sponsors`) for the 34th; before it, the website's bill page      |
+| Sponsor statements      | Website: `/basis/get_documents.asp`                                                            |
+| Bill text               | Website: `/basis/Bill/Plaintext`                                                               |
 
 Endpoint groups: `bills`, `committees`, `meetings` and `members` each have `list()` and `count()`
 (a HEAD request, nothing downloaded); `sessions.get()` returns one legislature; `billText.get()`
@@ -120,6 +121,7 @@ const members = await tables.members({ legislature: 34 });
 const bills = await tables.bills({ legislature: 34 });
 const { votes, choices } = await tables.votes({ legislature: 34 }); // one request per member
 const versions = await tables.billVersions({ legislature: 34, bills: ['HB 16'] });
+const { actions, sponsors } = await tables.billActions({ legislature: 34, bills: ['HB 16'] }); // one request per bill
 const journals = await tables.journals({ legislature: 34 }); // one request per chamber and day
 const amendments = await tables.amendments({ legislature: 34, journals, bills });
 ```
@@ -169,9 +171,9 @@ mostly bill text) through the same `tables` code that builds the tables, recordi
 Bill text is downloaded once per version, sponsor statements once per document, and a day's Journal
 each night until two weeks after it, since Journals are corrected for a while.
 
-**Journals, amendments and sponsor statements of closed legislatures** aren't fetched by the nightly
+**Journals, amendments, actions, sponsors and sponsor statements of closed legislatures** aren't fetched by the nightly
 job. Run the workflow once with `legislatures: all` to fill them in (see below); until then those rows
-are missing and those columns empty for legislatures 19–33. It's about 17,000 requests, so expect
+are missing and those columns empty for legislatures 19–33. It's about 25,000 requests, so expect
 hours; an interrupted run picks up where it stopped.
 
 The Journal prints a vote's title and tally but not its number, so a vote is linked to the Journal only

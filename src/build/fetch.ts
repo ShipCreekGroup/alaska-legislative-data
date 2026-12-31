@@ -191,6 +191,12 @@ export async function fetchRaw(opts: FetchOptions): Promise<FetchSummary> {
         const { votes } = await tables.votes({ legislature: leg, bills });
         log.info(`Legislature ${leg}: ${votes.length} votes`);
         try {
+          const { actions } = await tables.billActions({ legislature: leg, bills: bills.map((b) => b.BillNumber) });
+          log.info(`Legislature ${leg}: ${actions.length} bill actions`);
+        } catch (e) {
+          warn(`Legislature ${leg}: no bill actions: ${String(e)}`);
+        }
+        try {
           const journals = await tables.journals({ legislature: leg });
           log.info(`Legislature ${leg}: ${journals.length} Journals`);
         } catch (e) {

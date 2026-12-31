@@ -77,6 +77,20 @@ SELECT * FROM read_csv('journals_history.csv', header = true, delim = ',', quote
   'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
+CREATE OR REPLACE TABLE actions_history AS
+SELECT * FROM read_csv('actions_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+  'ActionId': 'VARCHAR', 'BillId': 'VARCHAR', 'LegislatureNumber': 'INTEGER', 'ActionSequence': 'INTEGER',
+  'ActionDate': 'DATE', 'ActionChamber': 'VARCHAR', 'ActionCode': 'VARCHAR', 'ActionText': 'VARCHAR',
+  'ActionJournalPage': 'INTEGER', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+});
+
+CREATE OR REPLACE TABLE sponsors_history AS
+SELECT * FROM read_csv('sponsors_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+  'SponsorId': 'VARCHAR', 'BillId': 'VARCHAR', 'LegislatureNumber': 'INTEGER', 'SponsorSequence': 'INTEGER',
+  'SponsorName': 'VARCHAR', 'SponsorIsPrime': 'BOOLEAN', 'SponsorChamber': 'VARCHAR', 'MemberId': 'VARCHAR',
+  'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+});
+
 -- When each legislature was last fetched from akleg.gov, as of the build's snapshot.
 CREATE OR REPLACE TABLE fetches AS
 SELECT * FROM read_csv('fetches.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
@@ -128,6 +142,21 @@ ALTER TABLE journals_history ALTER JournalId SET NOT NULL;
 ALTER TABLE journals_history ALTER LegislatureNumber SET NOT NULL;
 ALTER TABLE journals_history ALTER JournalChamber SET NOT NULL;
 ALTER TABLE journals_history ALTER JournalDate SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionId SET NOT NULL;
+ALTER TABLE actions_history ALTER BillId SET NOT NULL;
+ALTER TABLE actions_history ALTER LegislatureNumber SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionSequence SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionDate SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionChamber SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionCode SET NOT NULL;
+ALTER TABLE actions_history ALTER ActionText SET NOT NULL;
+ALTER TABLE sponsors_history ALTER SponsorId SET NOT NULL;
+ALTER TABLE sponsors_history ALTER BillId SET NOT NULL;
+ALTER TABLE sponsors_history ALTER LegislatureNumber SET NOT NULL;
+ALTER TABLE sponsors_history ALTER SponsorSequence SET NOT NULL;
+ALTER TABLE sponsors_history ALTER SponsorName SET NOT NULL;
+ALTER TABLE sponsors_history ALTER SponsorIsPrime SET NOT NULL;
+ALTER TABLE sponsors_history ALTER SponsorChamber SET NOT NULL;
 ALTER TABLE people_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE members_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE bills_history ALTER ValidFrom SET NOT NULL;
@@ -136,6 +165,8 @@ ALTER TABLE choices_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE billVersions_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE amendments_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE journals_history ALTER ValidFrom SET NOT NULL;
+ALTER TABLE actions_history ALTER ValidFrom SET NOT NULL;
+ALTER TABLE sponsors_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE fetches ALTER Legislature SET NOT NULL;
 ALTER TABLE fetches ALTER FetchedAt SET NOT NULL;
 ALTER TABLE fetches ALTER FetchDate SET NOT NULL;
@@ -151,6 +182,8 @@ CREATE OR REPLACE VIEW choices AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM cho
 CREATE OR REPLACE VIEW billVersions AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM billVersions_history WHERE ValidTo IS NULL;
 CREATE OR REPLACE VIEW amendments AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM amendments_history WHERE ValidTo IS NULL;
 CREATE OR REPLACE VIEW journals AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM journals_history WHERE ValidTo IS NULL;
+CREATE OR REPLACE VIEW actions AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM actions_history WHERE ValidTo IS NULL;
+CREATE OR REPLACE VIEW sponsors AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM sponsors_history WHERE ValidTo IS NULL;
 
 -- Parquet copies, for DuckDB-WASM and other tools.
 COPY people_history TO 'people_history.parquet' (FORMAT parquet, COMPRESSION zstd);
@@ -168,6 +201,10 @@ COPY (FROM billVersions) TO 'bill_versions.parquet' (FORMAT parquet, COMPRESSION
 COPY amendments_history TO 'amendments_history.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY (FROM amendments) TO 'amendments.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY journals_history TO 'journals_history.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY actions_history TO 'actions_history.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY sponsors_history TO 'sponsors_history.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY (FROM journals) TO 'journals.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY (FROM actions) TO 'actions.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY (FROM sponsors) TO 'sponsors.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY fetches TO 'fetches.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY build TO 'build.parquet' (FORMAT parquet, COMPRESSION zstd);

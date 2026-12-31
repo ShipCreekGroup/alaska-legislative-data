@@ -1,5 +1,5 @@
 import { Link, createFileRoute, notFound } from '@tanstack/solid-router';
-import { Breadcrumbs, Container, PageTitle, Section, Stat } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, RecordFoot, Section, Stat } from '~/components/site';
 import { MembersTable, VoteCards } from '~/components/lists';
 import { fetchLegislatureSummary } from '~/server/fns';
 import { fmt, legName, legYears, legFull } from '~/lib/format';
@@ -42,7 +42,7 @@ function LegislaturePage() {
   return (
     <Container>
       <Breadcrumbs crumbs={crumbsFor(leg())} />
-      <PageTitle copyLink freshness={d()} eyebrow={legYears(leg())} title={`${legFull(leg())}`}>
+      <PageTitle eyebrow={legYears(leg())} title={`${legFull(leg())}`}>
         The {legName(leg())} met in {legYears(leg())}. It considered {fmt(d().counts.bills)} bills and recorded{' '}
         {fmt(d().counts.votes)} roll-call votes on the House and Senate floors.
       </PageTitle>
@@ -88,6 +88,7 @@ function LegislaturePage() {
       <Section title={`Senate (${senate().length})`}>
         <MembersTable members={senate()} />
       </Section>
+      <RecordFoot record={d()} />
     </Container>
   );
 }

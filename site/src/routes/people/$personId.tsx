@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For } from 'solid-js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { Breadcrumbs, Container, PageTitle, PartyBadge, Section } from '~/components/site';
+import { Breadcrumbs, Container, PageTitle, RecordFoot, PartyBadge, Section } from '~/components/site';
 import { fetchPerson } from '~/server/fns';
 import { chamberName, clip, fmt, legName, legYears, memberTitle, partyName } from '~/lib/format';
 import { personSummary as summary } from '~/lib/summaries';
@@ -42,7 +42,7 @@ export const Route = createFileRoute('/people/$personId')({
     return (
       <Container>
         <Breadcrumbs crumbs={crumbsFor(p())} />
-        <PageTitle copyLink freshness={p()} eyebrow="Alaska legislator" title={p().name}>
+        <PageTitle eyebrow="Alaska legislator" title={p().name}>
           {summary(p())}
         </PageTitle>
         <Section title="Terms">
@@ -83,6 +83,7 @@ export const Route = createFileRoute('/people/$personId')({
             </TableBody>
           </Table>
         </Section>
+        <RecordFoot record={p()} />
       </Container>
     );
   },

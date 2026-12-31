@@ -25,7 +25,7 @@ SQL
 
 ## Schema
 
-Eight data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
+Ten data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
 
 Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as a two-digit ordinal (`34th`, `09th`, `21st`), then zero-padded numbers, so IDs sort correctly as text.
 
@@ -38,6 +38,8 @@ Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as
 | `VoteId`          | `vot_34th_H0396`              | legislature, chamber + roll-call number                                           |
 | `VoteAmendmentId` | `amd_34th_HB0016_H002_10`     | legislature, bill code, chamber + amendment number, optional sub-amendment number |
 | `AmendmentId`     | same as `VoteAmendmentId`     |                                                                                   |
+| `ActionId`        | `act_34th_HB0016_0340`        | legislature, bill code, the action's place in the bill's history                  |
+| `SponsorId`       | `spo_34th_HB0016_01`          | legislature, bill code, the sponsor's place in the list                           |
 | `JournalId`       | `jrn_34th_H_2025-04-25`       | legislature, chamber, date                                                        |
 
 **bills** (~24.9k) — one row per bill per legislature.
@@ -52,6 +54,12 @@ From the Journal: `VoteQuestion` ("Shall Amendment No. 1 be adopted?") · `VoteO
 
 **amendments** — one row per floor amendment, including those adopted, withdrawn or tabled without a roll call.
 `AmendmentId` (PK; join to `votes.VoteAmendmentId`) · `BillId` (FK→bills) · `LegislatureNumber` · `AmendmentChamber` · `AmendmentNumber` · `AmendmentSubNumber` (1 for "Amendment No. 1 to Amendment No. 11") · `AmendmentDate` · `AmendmentOfferedBy` (as printed, "Representative Saddler") · `AmendmentOutcome` (`adopted`, `failed`, `withdrawn`, `tabled`, `out of order`; NULL when unclear) · `AmendmentText` · `JournalId`. Committee amendments aren't here.
+
+**actions** — one row per step in a bill's life, 19th legislature on: referrals, committee reports, amendments, votes, the governor's decision.
+`ActionId` (PK) · `BillId` (FK→bills) · `LegislatureNumber` · `ActionSequence` (order by this) · `ActionDate` (of the Journal that printed it) · `ActionChamber` · `ActionCode` · `ActionText` (clerk's shorthand: `AM NO 1 FAILED Y17 N21`, `FIN RPT CS(FIN) 3DP 4AM`) · `ActionJournalPage`. The surest source for what became of a bill: `020` passed, `060` failed, `033` sent to the governor, `034` signed, `036` law without signature, `038` vetoed, `035` spending partly vetoed, `039` veto sustained, `040` veto overridden, `037`/`068` resolution filed. The governor's own date is in the text.
+
+**sponsors** — one row per sponsor of a bill, 19th legislature on.
+`SponsorId` (PK) · `BillId` (FK→bills) · `LegislatureNumber` · `SponsorSequence` · `SponsorName` · `SponsorIsPrime` (false for cosponsors) · `SponsorChamber` · `MemberId` (FK→members; NULL when a committee is the sponsor. The Rules Committee sponsors bills at the governor's request).
 
 **journals** — one row per chamber and day, 19th legislature on: the official record of the floor.
 `JournalId` · `LegislatureNumber` · `JournalChamber` · `JournalDate` · `JournalStartPage` · `JournalEndPage` · `JournalPdfUrl` · `JournalText` (long; use `VoteJournalText` or search it with a snippet). It records motions, objections, votes, committee reports and messages, not what was said in debate.
@@ -68,7 +76,8 @@ From the Journal: `VoteQuestion` ("Shall Amendment No. 1 be adopted?") · `VoteO
 ### History
 
 Every table also has a history version: `bills_history`, `votes_history`, `choices_history`,
-`billVersions_history`, `members_history`, `people_history`, `amendments_history`, `journals_history`. Each has the same columns plus
+`billVersions_history`, `members_history`, `people_history`, `amendments_history`, `actions_history`,
+`sponsors_history`, `journals_history`. Each has the same columns plus
 `ValidFrom` and `ValidTo` (dates; a version is valid from `ValidFrom` up to but not including
 `ValidTo`; `ValidTo` is NULL for the current version). The plain tables are views of the current
 versions. History starts on the first nightly run with the raw store (late 2026), so earlier
