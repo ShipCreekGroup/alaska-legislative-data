@@ -37,6 +37,59 @@ async function extract(db: string, out: string): Promise<Map<string, string>> {
   return files;
 }
 
+test('extract adds what the Journal and sponsor statements say', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'extract-'));
+  try {
+    const path = await makeDb(dir);
+    const db = await DuckDBInstance.create(path);
+    const conn = await db.connect();
+    // The columns and tables scripts/build-duckdb.sql adds that the older fixture lacks.
+    await conn.run(`
+      ALTER TABLE bills_history ADD BillSponsorStatementUrl VARCHAR;
+      ALTER TABLE bills_history ADD BillSponsorStatementText VARCHAR;
+      ALTER TABLE votes_history ADD VoteQuestion VARCHAR;
+      ALTER TABLE votes_history ADD VoteOutcome VARCHAR;
+      ALTER TABLE votes_history ADD VoteJournalId VARCHAR;
+      ALTER TABLE votes_history ADD VoteJournalText VARCHAR;
+      DROP VIEW bills; CREATE VIEW bills AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM bills_history WHERE ValidTo IS NULL;
+      DROP VIEW votes; CREATE VIEW votes AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM votes_history WHERE ValidTo IS NULL;
+      UPDATE bills_history SET BillSponsorStatementUrl = 'https://s', BillSponsorStatementText = 'Why' WHERE BillId = 'bil_34th_HR0001';
+      UPDATE votes_history SET VoteQuestion = 'Shall it?', VoteOutcome = 'And so', VoteJournalId = 'j1', VoteJournalText = 'Said' WHERE VoteId = 'vot_34th_H0003';
+      CREATE TABLE journals AS SELECT 'j1' AS JournalId, DATE '2025-01-21' AS JournalDate, 'https://j' AS JournalPdfUrl;
+      CREATE TABLE amendments_history AS SELECT 'amd_34th_HR0001_H001' AS AmendmentId, 'bil_34th_HR0001' AS BillId, 'H' AS AmendmentChamber,
+        1 AS AmendmentNumber, NULL::INTEGER AS AmendmentSubNumber, DATE '2025-01-21' AS AmendmentDate, 'Representative Lee' AS AmendmentOfferedBy,
+        'adopted' AS AmendmentOutcome, 'Page 1' AS AmendmentText, 'j1' AS JournalId, DATE '2026-11-21' AS ValidFrom, NULL::DATE AS ValidTo;
+      CREATE VIEW amendments AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM amendments_history WHERE ValidTo IS NULL;
+    `);
+    conn.closeSync();
+    db.closeSync();
+    const files = await extract(path, join(dir, 'out'));
+    const bill = JSON.parse(files.get('bills/bil_34th_HR0001.json')!);
+    assert.deepEqual([bill.statementUrl, bill.statement], ['https://s', 'Why']);
+    assert.deepEqual(bill.amendments, [
+      {
+        id: 'amd_34th_HR0001_H001',
+        chamber: 'H',
+        number: 1,
+        sub: null,
+        date: '2025-01-21',
+        offeredBy: 'Representative Lee',
+        outcome: 'adopted',
+        text: 'Page 1',
+        journalUrl: 'https://j',
+      },
+    ]);
+    const vote = JSON.parse(files.get('votes/vot_34th_H0003.json')!);
+    assert.deepEqual(
+      [vote.question, vote.outcome, vote.journalText, vote.journalUrl],
+      ['Shall it?', 'And so', 'Said', 'https://j'],
+    );
+    assert.equal(vote.billId, 'bil_34th_HR0001');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('extract gives byte-identical files from the same database', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'extract-'));
   try {

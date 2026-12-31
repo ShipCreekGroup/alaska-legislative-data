@@ -7,6 +7,9 @@
 // a response is already recorded, so a fill that was interrupted picks up
 // where it stopped; the current and latest legislatures are always re-requested.
 //
+// Two other things are only downloaded while they can still change: documents
+// (sponsor statements) once each, and a day's Journal until two weeks after it.
+//
 // The log of what was fetched is saved every minute (and on cancel), so an
 // interrupted run's downloads aren't fetched again next time.
 import {
@@ -20,8 +23,10 @@ import {
 import {
   NotInStoreError,
   RawIndex,
+  isDocumentUrl,
   legislatureOfUrl,
   replayFetch,
+  requestKey,
   type LogEntry,
   type RawStore,
 } from '../store/raw.ts';
@@ -29,6 +34,9 @@ import { FIRST_BILL_LEGISLATURE, FIRST_VOTE_LEGISLATURE, createTables, type Cura
 
 /** Bill text is only kept from the 26th legislature on. */
 export const FIRST_VERSION_LEGISLATURE = 26;
+
+/** Journals are corrected for a while after they're printed. */
+const JOURNAL_SETTLES_DAYS = 14;
 
 export interface FetchOptions {
   raw: RawStore;
@@ -126,13 +134,23 @@ export async function fetchRaw(opts: FetchOptions): Promise<FetchSummary> {
 
   const baseFetch = opts.client?.fetch ?? ((url, init) => fetch(url, init));
   const recording = opts.raw.recordingFetch(baseFetch, sink, date);
-  const stored = replayFetch(opts.raw, index.view(date));
+  const view = index.view(date);
+  const stored = replayFetch(opts.raw, view);
+  const settled = (url: string, query: string | null): boolean => {
+    const entry = view.get(requestKey({ url, query, range: null }));
+    if (entry?.status !== 200) return false;
+    if (isDocumentUrl(url)) return true;
+    const day = /^journals;chamber=[HS];date=(\d{4}-\d{2}-\d{2});fulltext=true$/.exec(query ?? '')?.[1];
+    if (!day || refetch === 'always') return false;
+    return Date.parse(entry.date) - Date.parse(day) >= JOURNAL_SETTLES_DAYS * 86_400_000;
+  };
   let reused = 0;
   const basis = createBasis({
     logger: log,
     ...opts.client,
     fetch: async (url, init) => {
-      if (reusable(legislatureOfUrl(url))) {
+      const query = init.headers['X-Alaska-Legislature-Basis-Query'] ?? null;
+      if (reusable(legislatureOfUrl(url)) || settled(url, query)) {
         try {
           const res = await stored(url, init);
           reused++;
@@ -146,7 +164,12 @@ export async function fetchRaw(opts: FetchOptions): Promise<FetchSummary> {
       return res;
     },
   });
-  const tables = createTables(basis, { curated: opts.curated, logger: { warn } });
+  const tables = createTables(basis, {
+    curated: opts.curated,
+    logger: { warn },
+    // Only the download matters here; `akleg build` reads the text.
+    pdfText: async () => '',
+  });
   const haveText = index.textUrls();
   const wantText = ({ legislature, bill, version }: { legislature: number; bill: string; version: string }) =>
     !opts.skipText && !haveText.has(billTextUrl({ session: legislature, bill, version }));
@@ -155,7 +178,7 @@ export async function fetchRaw(opts: FetchOptions): Promise<FetchSummary> {
     for (const leg of legislatures) {
       let bills;
       try {
-        bills = await tables.bills({ legislature: leg });
+        bills = await tables.bills({ legislature: leg, sponsorStatements: true });
       } catch (e) {
         if (e instanceof BasisError && e.isDataUnavailable) {
           log.info(`Legislature ${leg}: no data from the API yet`);
@@ -167,6 +190,12 @@ export async function fetchRaw(opts: FetchOptions): Promise<FetchSummary> {
       if (leg >= FIRST_VOTE_LEGISLATURE) {
         const { votes } = await tables.votes({ legislature: leg, bills });
         log.info(`Legislature ${leg}: ${votes.length} votes`);
+        try {
+          const journals = await tables.journals({ legislature: leg });
+          log.info(`Legislature ${leg}: ${journals.length} Journals`);
+        } catch (e) {
+          warn(`Legislature ${leg}: no Journals: ${String(e)}`);
+        }
       }
       if (leg >= FIRST_VERSION_LEGISLATURE) {
         const versions = await tables.billVersions({

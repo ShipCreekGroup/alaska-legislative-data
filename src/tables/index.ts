@@ -1,26 +1,51 @@
 // The cleaned layer: rows of the published tables (people, members, bills,
-// votes, choices, bill_versions), fetched through a raw client.
+// votes, choices, bill_versions, amendments, journals), fetched through a raw
+// client. Sources stay apart: client.ts for the API, website.ts for files the
+// API only links to, journal.ts for what has to be read out of Journal text.
 //
 //   import { createBasis } from 'alaska-legislative-api';
 //   import { createTables } from 'alaska-legislative-api/tables';
 //   const tables = createTables(createBasis());
 //   const bills = await tables.bills({ legislature: 34 });
-import type { Basis, Logger } from '../client.ts';
+import { createWebsite, secureUrl, type Basis, type Logger, type Website } from '../client.ts';
 import type { Vote } from '../types.gen.ts';
-import { cleanBill, cleanBillVersion, compareBy, memberCodes, splitVotes } from './clean.ts';
+import {
+  cleanBill,
+  cleanBillVersion,
+  compareBy,
+  fixString,
+  memberCodes,
+  splitVotes,
+  voteAmendmentId,
+} from './clean.ts';
 import { bundledCurated, checkCurated, type Curated } from './curated.ts';
-import { billId } from './ids.ts';
-import type { BillRow, BillVersionRow, ChoiceRow, MemberRow, PersonRow, VoteRow } from './rows.ts';
+import { billId, journalId, voteId } from './ids.ts';
+import { cleanJournalText, matchRollCalls, parseJournal, type JournalAmendment } from './journal.ts';
+import type {
+  AmendmentRow,
+  BillRow,
+  BillVersionRow,
+  ChoiceRow,
+  JournalRow,
+  MemberRow,
+  PersonRow,
+  VoteRow,
+} from './rows.ts';
 
 export * from './clean.ts';
 export * from './curated.ts';
 export * from './ids.ts';
+export * from './journal.ts';
 export * from './rows.ts';
 
 /** The API has no bills before the 12th legislature. */
 export const FIRST_BILL_LEGISLATURE = 12;
 /** The API has no roll-call votes before the 19th legislature. */
 export const FIRST_VOTE_LEGISLATURE = 19;
+/** Bill pages list documents from the 26th legislature on. */
+export const FIRST_STATEMENT_LEGISLATURE = 26;
+/** The API links to sponsor statements from this legislature on; before it, only the website's bill pages do. */
+export const FIRST_API_STATEMENT_LEGISLATURE = 34;
 
 /** Members whose vote requests always fail on the server. */
 const KNOWN_FAILING_MEMBERS = new Set(['18:GRS', '18:HUD', '18:DVG']);
@@ -30,6 +55,10 @@ export interface TablesOptions {
   curated?: Curated;
   /** Problems in the data (eg votes by unknown member codes) go to `logger.warn`. Default: `console.warn`. */
   logger?: Pick<Logger, 'warn'>;
+  /** Where sponsor statements come from. Default: akleg.gov, sharing `basis`'s rate limit. */
+  website?: Website;
+  /** Reads a PDF's text, for BillSponsorStatementText. Without it that column stays null. */
+  pdfText?: (pdf: Uint8Array) => Promise<string>;
   /** Requests in flight at once when one table needs many (votes, bill versions). Default 20. */
   concurrency?: number;
 }
@@ -39,9 +68,26 @@ export interface LegislatureParams {
   legislature: number;
 }
 
+export interface BillsParams extends LegislatureParams {
+  /**
+   * Fill in the sponsor statement columns, which are null otherwise. One
+   * request per statement, plus one per bill before the 34th legislature.
+   */
+  sponsorStatements?: boolean;
+}
+
+export interface AmendmentsParams extends LegislatureParams {
+  /** From `journals()`. */
+  journals: JournalRow[];
+  /** The legislature's bills. Fetched if not given. */
+  bills?: BillRow[];
+}
+
 export interface VotesParams extends LegislatureParams {
   /** The legislature's bills, to link votes to them. Fetched if not given. */
   bills?: BillRow[];
+  /** From `journals()`, to fill in the Journal columns, which are null otherwise. */
+  journals?: JournalRow[];
 }
 
 export interface VotesResult {
@@ -62,7 +108,7 @@ export interface Tables {
   people(): Promise<PersonRow[]>;
   /** Every legislature's members, or one legislature's. */
   members(params?: Partial<LegislatureParams>): Promise<MemberRow[]>;
-  bills(params: LegislatureParams): Promise<BillRow[]>;
+  bills(params: BillsParams): Promise<BillRow[]>;
   /**
    * Roll calls and each member's choice. Fetched member by member, so this
    * takes one request per member code.
@@ -70,6 +116,10 @@ export interface Tables {
   votes(params: VotesParams): Promise<VotesResult>;
   /** One request per bill, plus one per version for the text. */
   billVersions(params: BillVersionsParams): Promise<BillVersionRow[]>;
+  /** The House and Senate Journals, one row per chamber and day. One request per row. */
+  journals(params: LegislatureParams): Promise<JournalRow[]>;
+  /** Floor amendments, read out of the Journals. Sends no requests if given `bills`. */
+  amendments(params: AmendmentsParams): Promise<AmendmentRow[]>;
 }
 
 /**
@@ -81,9 +131,58 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
   if (options.curated) checkCurated(curated);
   const warn = (msg: string) => (options.logger ?? console).warn(msg);
   const concurrency = options.concurrency ?? 20;
+  const website = options.website ?? createWebsite({ http: basis.http });
   const descriptions = new Map(curated.voteDescriptions.map((d) => [d.VoteId, d.VoteDescription]));
 
-  const bills = async ({ legislature }: LegislatureParams): Promise<BillRow[]> => {
+  /** Links to each bill's latest sponsor statement, by BillId. */
+  const statementUrls = async (legislature: number, rows: BillRow[]): Promise<Map<string, string>> => {
+    const urls = new Map<string, string>();
+    if (legislature >= FIRST_API_STATEMENT_LEGISLATURE) {
+      // The API leaves SponsorUrl empty unless asked for sponsors.
+      for (const b of await basis.bills.list({ session: legislature, query: { sponsors: true } })) {
+        if (b.SponsorUrl.trim()) urls.set(billId(legislature, b.BillNumber), secureUrl(b.SponsorUrl));
+      }
+      return urls;
+    }
+    const failures = new Failures();
+    await mapLimit(rows, concurrency, async (b) => {
+      try {
+        const docs = await website.billDocuments({ session: legislature, bill: b.BillNumber });
+        const statement = docs.find((d) => isSponsorStatement(d.name));
+        if (statement) urls.set(b.BillId, statement.url);
+      } catch (e) {
+        failures.add(e);
+      }
+    });
+    failures.report(warn, `Legislature ${legislature}: no document list for`, 'bills');
+    return urls;
+  };
+
+  const addSponsorStatements = async (legislature: number, rows: BillRow[]): Promise<void> => {
+    let urls: Map<string, string>;
+    try {
+      urls = await statementUrls(legislature, rows);
+    } catch (e) {
+      warn(`Legislature ${legislature}: no sponsor statements: ${String(e)}`);
+      return;
+    }
+    const failures = new Failures();
+    await mapLimit(rows, concurrency, async (row) => {
+      const url = urls.get(row.BillId);
+      if (!url) return;
+      row.BillSponsorStatementUrl = url;
+      if (!options.pdfText) return;
+      try {
+        const file = await website.file(url);
+        if (isPdf(file)) row.BillSponsorStatementText = fixString(await options.pdfText(file));
+      } catch (e) {
+        failures.add(e);
+      }
+    });
+    failures.report(warn, `Legislature ${legislature}: no text for`, 'sponsor statements');
+  };
+
+  const bills = async ({ legislature, sponsorStatements }: BillsParams): Promise<BillRow[]> => {
     const raw = await basis.bills.list({ session: legislature, query: { subjects: true } });
     const byId = new Map<string, BillRow>();
     for (const b of raw) {
@@ -91,7 +190,9 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
       if (byId.has(row.BillId)) warn(`Duplicate bill ${row.BillId}; keeping the first`);
       else byId.set(row.BillId, row);
     }
-    return [...byId.values()].sort(compareBy((b) => b.BillId));
+    const rows = [...byId.values()].sort(compareBy((b) => b.BillId));
+    if (sponsorStatements && legislature >= FIRST_STATEMENT_LEGISLATURE) await addSponsorStatements(legislature, rows);
+    return rows;
   };
 
   return {
@@ -104,7 +205,7 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
 
     bills,
 
-    async votes({ legislature, bills: given }) {
+    async votes({ legislature, bills: given, journals }) {
       if (legislature < FIRST_VOTE_LEGISLATURE) return { votes: [], choices: [] };
       const billRows = given ?? (await bills({ legislature }));
       const members = curated.members.filter((m) => m.LegislatureNumber === legislature);
@@ -121,8 +222,10 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
           throw e;
         }
       });
-      const split = splitVotes(perCode.flat(), new Set(billRows.map((b) => b.BillId)), members);
+      const raw = perCode.flat();
+      const split = splitVotes(raw, new Set(billRows.map((b) => b.BillId)), members);
       for (const v of split.votes) v.VoteDescription = descriptions.get(v.VoteId) ?? '';
+      if (journals) addJournalColumns(split.votes, raw, journals);
       for (const u of new Set(split.unmatched.map((u) => `${u.leg}:${u.code}`))) {
         warn(`Votes by member code ${u} have no matching member; dropped`);
       }
@@ -172,7 +275,153 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
       });
       return perBill.flat().sort(compareBy((v) => v.BillVersionId));
     },
+
+    async journals({ legislature }) {
+      if (legislature < FIRST_VOTE_LEGISLATURE) return [];
+      const days = (await basis.sessions.get({ session: legislature, query: { journals: true } })).Journals ?? [];
+      const failures = new Failures();
+      const rows = await mapLimit(days, concurrency, async (day): Promise<JournalRow> => {
+        const row: JournalRow = {
+          JournalId: journalId(legislature, day.Chamber, day.JournalDate),
+          LegislatureNumber: legislature,
+          JournalChamber: day.Chamber,
+          JournalDate: day.JournalDate,
+          JournalStartPage: pageNumber(day.StartPage),
+          JournalEndPage: pageNumber(day.EndPage),
+          JournalPdfUrl: null,
+          JournalText: null,
+        };
+        try {
+          const session = await basis.sessions.get({
+            session: legislature,
+            query: { journals: { chamber: day.Chamber, date: day.JournalDate, fulltext: true } },
+          });
+          const full = session.Journals?.find((j) => j.Chamber === day.Chamber && j.JournalDate === day.JournalDate);
+          row.JournalPdfUrl = full?.Url || null;
+          if (full?.Data) row.JournalText = cleanJournalText(decodeBase64(full.Data)) || null;
+        } catch (e) {
+          failures.add(e);
+        }
+        return row;
+      });
+      failures.report(warn, `Legislature ${legislature}: no text for`, 'Journals');
+      const byId = new Map<string, JournalRow>();
+      for (const row of rows) {
+        if (byId.has(row.JournalId)) warn(`Duplicate Journal ${row.JournalId}; keeping the first`);
+        else byId.set(row.JournalId, row);
+      }
+      return [...byId.values()].sort(compareBy((j) => j.JournalId));
+    },
+
+    async amendments({ legislature, journals, bills: given }) {
+      const billIds = new Set((given ?? (await bills({ legislature }))).map((b) => b.BillId));
+      const out = new Map<string, AmendmentRow>();
+      for (const j of [...journals].sort(compareBy((x) => x.JournalDate))) {
+        if (!j.JournalText) continue;
+        const parsed = parseJournal(j.JournalText);
+        for (const a of parsed.amendments) {
+          const row = amendmentRow(j, a);
+          if (!row || !billIds.has(row.BillId)) continue;
+          // Offered again, eg after a mistake: keep the offer that was decided, else the latest.
+          const earlier = out.get(row.AmendmentId);
+          if (earlier?.AmendmentOutcome && !row.AmendmentOutcome) continue;
+          out.set(row.AmendmentId, row);
+        }
+        for (const a of parsed.laterOutcomes) {
+          const row = out.get(voteAmendmentId(legislature, a.bill, j.JournalChamber, a.amendment) ?? '');
+          // Only what was left open: a decided amendment's number can come up again in other motions.
+          if (row && (!row.AmendmentOutcome || row.AmendmentOutcome === 'tabled')) row.AmendmentOutcome = a.outcome;
+        }
+      }
+      return [...out.values()].sort(compareBy((a) => a.AmendmentId));
+    },
   };
+}
+
+function amendmentRow(j: JournalRow, a: JournalAmendment): AmendmentRow | null {
+  if (!a.bill) return null;
+  const id = voteAmendmentId(j.LegislatureNumber, a.bill, j.JournalChamber, a.amendment);
+  return id === null
+    ? null
+    : {
+        AmendmentId: id,
+        BillId: billId(j.LegislatureNumber, a.bill),
+        LegislatureNumber: j.LegislatureNumber,
+        AmendmentChamber: j.JournalChamber,
+        AmendmentNumber: a.amendment.number,
+        AmendmentSubNumber: a.amendment.sub,
+        AmendmentDate: j.JournalDate,
+        AmendmentOfferedBy: a.offeredBy,
+        AmendmentOutcome: a.outcome,
+        AmendmentText: a.text,
+        JournalId: j.JournalId,
+      };
+}
+
+function addJournalColumns(votes: VoteRow[], raw: Array<{ leg: number; vote: Vote }>, journals: JournalRow[]): void {
+  // Counted from the raw votes, which include members the curated list doesn't know.
+  const choices = new Map<string, Map<string, string>>();
+  for (const { leg, vote } of raw) {
+    const id = voteId(leg, vote.VoteNum);
+    if (!choices.has(id)) choices.set(id, new Map());
+    choices.get(id)!.set(vote.Member, vote.Vote.trim());
+  }
+  const count = (id: string, choice: string) =>
+    [...(choices.get(id)?.values() ?? [])].filter((c) => c === choice).length;
+
+  for (const chamber of ['H', 'S']) {
+    const toMatch = votes
+      .filter((v) => v.VoteChamber === chamber)
+      .sort(compareBy((v) => v.VoteNumber))
+      .map((row) => ({
+        row,
+        title: row.VoteTitle,
+        date: row.VoteDate,
+        yeas: count(row.VoteId, 'Y'),
+        nays: count(row.VoteId, 'N'),
+      }));
+    const rollCalls = journals
+      .filter((j) => j.JournalChamber === chamber && j.JournalText)
+      .flatMap((j) =>
+        parseJournal(j.JournalText!).rollCalls.map((r) => ({ ...r, date: j.JournalDate, journal: j.JournalId })),
+      );
+    for (const [{ row }, r] of matchRollCalls(toMatch, rollCalls)) {
+      row.VoteQuestion = r.question;
+      row.VoteOutcome = r.outcome;
+      row.VoteJournalId = r.journal;
+      row.VoteJournalText = r.excerpt;
+    }
+  }
+}
+
+/** Old names vary: 'HB 10 Sponsor Statement.doc', 'SB5 - Statement of Sponsor.pdf', 'Sponsor Stmt.pdf'. */
+export function isSponsorStatement(name: string): boolean {
+  return /sponsor.{0,25}(statement|stmt)|(statement|stmt).{0,10}sponsor/i.test(name);
+}
+
+function isPdf(file: Uint8Array): boolean {
+  // Some start with a few stray bytes, which readers accept.
+  return new TextDecoder('latin1').decode(file.subarray(0, 1024)).includes('%PDF-');
+}
+
+function pageNumber(s: string): number | null {
+  return /^\s*\d+\s*$/.test(s) ? Number(s) : null;
+}
+
+function decodeBase64(s: string): string {
+  return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+}
+
+/** Counts failures so a missing source gives one warning, not thousands. */
+class Failures {
+  private count = 0;
+  private first: unknown;
+  add(e: unknown): void {
+    if (this.count++ === 0) this.first = e;
+  }
+  report(warn: (msg: string) => void, before: string, what: string): void {
+    if (this.count) warn(`${before} ${this.count} ${what}, eg ${String(this.first)}`);
+  }
 }
 
 /** Like Promise.all(items.map(f)), with at most `limit` pending at once. Order is preserved. */

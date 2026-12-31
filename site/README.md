@@ -9,9 +9,9 @@ Built with TanStack Start (SolidJS), TanStack Router, Tailwind and shadcn-style 
 
 | Path                                                           | What                                                                |
 | -------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `/bills/<BillId>`                                              | A bill, its versions and every floor vote on it                     |
+| `/bills/<BillId>`                                              | A bill, its sponsor statement, versions, floor amendments and votes |
 | `/bill-versions/<BillVersionId>`                               | Full text of one version                                            |
-| `/votes/<VoteId>`                                              | One roll call, with how each legislator voted and a party breakdown |
+| `/votes/<VoteId>`                                              | One roll call: what was voted on, who voted how, party breakdown    |
 | `/members/<MemberId>`                                          | One legislator's term and voting record                             |
 | `/people/<PersonId>`                                           | One legislator's whole career                                       |
 | `/legislatures/<n>`                                            | One legislature                                                     |

@@ -108,6 +108,20 @@ export interface VersionRow {
   hasText: boolean;
 }
 
+/** A floor amendment, as printed in the Journal. */
+export interface Amendment {
+  id: string;
+  chamber: Chamber;
+  number: number;
+  sub: number | null;
+  date: string;
+  offeredBy: string;
+  outcome: string | null;
+  /** \x10 ... \x11 marks underlining: words it adds to existing law. */
+  text: string | null;
+  journalUrl: string | null;
+}
+
 export interface Bill extends Freshness {
   id: string;
   legislature: number;
@@ -118,6 +132,10 @@ export interface Bill extends Freshness {
   /** Rarest in the bill's legislature first. */
   subjects: string[] | null;
   vetoed: boolean | null;
+  /** The latest sponsor statement. `statement` is null when it's a scan or a Word file. */
+  statementUrl: string | null;
+  statement: string | null;
+  amendments: Amendment[];
   versions: VersionRow[];
   votes: VoteRow[];
 }
@@ -153,6 +171,13 @@ export interface ChoiceRow {
 export interface Vote extends Omit<VoteRow, 'changed'>, Freshness {
   legislature: number;
   amendmentId: string | null;
+  /** The bill version voted on, or the one being amended. */
+  version: { id: string; name: string } | null;
+  /** From the Journal; null when the vote wasn't found there. */
+  question: string | null;
+  outcome: string | null;
+  journalText: string | null;
+  journalUrl: string | null;
   choices: ChoiceRow[];
 }
 

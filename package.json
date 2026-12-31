@@ -46,10 +46,14 @@
     "prepublishOnly": "pnpm gen && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
   "peerDependencies": {
-    "zod": "^4.1.0"
+    "zod": "^4.1.0",
+    "unpdf": "^3.1.1"
   },
   "peerDependenciesMeta": {
     "zod": {
+      "optional": true
+    },
+    "unpdf": {
       "optional": true
     }
   },
@@ -62,6 +66,7 @@
     "oxlint": "1.94.0",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
+    "unpdf": "3.1.1",
     "zod": "4.6.7"
   }
 }

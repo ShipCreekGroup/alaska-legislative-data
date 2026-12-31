@@ -2,6 +2,7 @@ import { Link, createFileRoute } from '@tanstack/solid-router';
 import { For, Show } from 'solid-js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { Breadcrumbs, Container, PageTitle, PartyBadge, Section, TallyBar } from '~/components/site';
+import { JournalText } from '~/components/journal';
 import { fetchVote } from '~/server/fns';
 import {
   CHOICE,
@@ -97,7 +98,18 @@ function VotePage() {
           </Show>
           <Show when={voteVersion(v().title)}>
             <dt class="text-muted-foreground">Version voted on</dt>
-            <dd>{voteVersion(v().title)}</dd>
+            <dd>
+              <Show when={v().version} fallback={voteVersion(v().title)}>
+                {(ver) => (
+                  <>
+                    <Link to="/bill-versions/$versionId" params={{ versionId: ver().id }}>
+                      {ver().name}
+                    </Link>
+                    <Show when={ver().name !== voteVersion(v().title)}> as amended ({voteVersion(v().title)})</Show>
+                  </>
+                )}
+              </Show>
+            </dd>
           </Show>
           <Show when={v().amendment}>
             <dt class="text-muted-foreground">Amendment</dt>
@@ -106,12 +118,35 @@ function VotePage() {
               <Show when={v().subAmendment}> (sub-amendment {v().subAmendment})</Show>
             </dd>
           </Show>
+          <Show when={v().question}>
+            <dt class="text-muted-foreground">Question</dt>
+            <dd>{v().question}</dd>
+          </Show>
+          <Show when={v().outcome}>
+            <dt class="text-muted-foreground">Result</dt>
+            <dd>{v().outcome}</dd>
+          </Show>
           <Show when={v().description}>
             <dt class="text-muted-foreground">Description</dt>
             <dd>{v().description}</dd>
           </Show>
         </dl>
       </div>
+
+      <Show when={v().journalText}>
+        <Section title="What was voted on">
+          <p class="mb-3 max-w-3xl text-sm text-muted-foreground">
+            From the {chamberName(v().chamber)} Journal. In amendments, underlined words would be added to existing law
+            and words in [BRACKETED CAPITALS] removed.{' '}
+            <Show when={v().journalUrl}>
+              <a href={v().journalUrl!} rel="external">
+                That day's Journal (PDF) ↗
+              </a>
+            </Show>
+          </p>
+          <JournalText text={v().journalText!} />
+        </Section>
+      </Show>
 
       <Section title="By party">
         <div class="max-w-xl">

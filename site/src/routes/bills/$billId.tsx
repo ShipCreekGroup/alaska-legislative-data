@@ -5,8 +5,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~
 import { Breadcrumbs, Container, PageTitle, Section } from '~/components/site';
 import { VotesTable } from '~/components/lists';
 import { BillSubjects } from '~/components/subjects';
+import { JournalText } from '~/components/journal';
 import { fetchBill } from '~/server/fns';
-import { SITE_URL, akleg, clip, date, legName, legYears } from '~/lib/format';
+import { SITE_URL, akleg, amendmentName, chamberName, clip, date, legName, legYears } from '~/lib/format';
 import { billSummary as summary } from '~/lib/summaries';
 import { seo } from '~/lib/seo';
 import type { Bill } from '~/lib/types';
@@ -90,6 +91,21 @@ function BillPage() {
         </a>
       </p>
 
+      <Show when={b().statementUrl}>
+        <Section title="Sponsor statement">
+          <p class="mb-3 text-sm">
+            <a href={b().statementUrl!} rel="external">
+              Original document on akleg.gov ↗
+            </a>
+          </p>
+          <Show when={b().statement}>
+            <div class="max-w-3xl rounded-xl border bg-card p-5 text-sm leading-relaxed whitespace-pre-line">
+              {b().statement}
+            </div>
+          </Show>
+        </Section>
+      </Show>
+
       <Section title={`Versions (${b().versions.length})`}>
         <Show
           when={b().versions.length}
@@ -129,6 +145,38 @@ function BillPage() {
           </Table>
         </Show>
       </Section>
+
+      <Show when={b().amendments.length}>
+        <Section title={`Floor amendments (${b().amendments.length})`}>
+          <div class="grid max-w-4xl gap-2">
+            <For each={b().amendments}>
+              {(a) => (
+                <details id={a.id} class="rounded-xl border bg-card px-4 py-3">
+                  <summary class="cursor-pointer text-sm">
+                    <span class="font-medium">
+                      {chamberName(a.chamber)} {amendmentName(a)}
+                    </span>{' '}
+                    by {a.offeredBy}, {date(a.date, 'short')}
+                    <Show when={a.outcome}>: {a.outcome}</Show>
+                  </summary>
+                  <div class="mt-3">
+                    <Show when={a.text} fallback={<p class="text-sm text-muted-foreground">Text not found.</p>}>
+                      <JournalText text={a.text!} />
+                    </Show>
+                    <Show when={a.journalUrl}>
+                      <p class="mt-2 text-sm">
+                        <a href={a.journalUrl!} rel="external">
+                          That day's Journal (PDF) ↗
+                        </a>
+                      </p>
+                    </Show>
+                  </div>
+                </details>
+              )}
+            </For>
+          </div>
+        </Section>
+      </Show>
 
       <Section title={`Floor votes (${b().votes.length})`}>
         <Show

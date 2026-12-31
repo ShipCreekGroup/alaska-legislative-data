@@ -30,6 +30,8 @@ export const COLUMNS = {
     'BillStatusDate',
     'BillSubjects',
     'BillVetoed',
+    'BillSponsorStatementUrl',
+    'BillSponsorStatementText',
   ],
   votes: [
     'VoteId',
@@ -43,6 +45,10 @@ export const COLUMNS = {
     'VoteAmendmentNumber',
     'VoteSubAmendmentNumber',
     'VoteAmendmentId',
+    'VoteQuestion',
+    'VoteOutcome',
+    'VoteJournalId',
+    'VoteJournalText',
   ],
   choices: ['VoteId', 'MemberId', 'Choice'],
   bill_versions: [
@@ -57,6 +63,29 @@ export const COLUMNS = {
     'BillVersionWorkOrder',
     'BillVersionPdfUrl',
     'BillVersionFullText',
+  ],
+  amendments: [
+    'AmendmentId',
+    'BillId',
+    'LegislatureNumber',
+    'AmendmentChamber',
+    'AmendmentNumber',
+    'AmendmentSubNumber',
+    'AmendmentDate',
+    'AmendmentOfferedBy',
+    'AmendmentOutcome',
+    'AmendmentText',
+    'JournalId',
+  ],
+  journals: [
+    'JournalId',
+    'LegislatureNumber',
+    'JournalChamber',
+    'JournalDate',
+    'JournalStartPage',
+    'JournalEndPage',
+    'JournalPdfUrl',
+    'JournalText',
   ],
 } as const;
 
@@ -99,6 +128,10 @@ export interface BillRow {
   BillStatusDate: string | null;
   BillSubjects: string[];
   BillVetoed: boolean | null;
+  /** The latest sponsor statement: a PDF, or in some older bills a Word file. */
+  BillSponsorStatementUrl: string | null;
+  /** null when there's no statement, or it's a scan or a Word file. */
+  BillSponsorStatementText: string | null;
 }
 
 export interface VoteRow {
@@ -117,6 +150,14 @@ export interface VoteRow {
   VoteSubAmendmentNumber: number | null;
   /** eg 'amd_34th_HB0016_H002_10'. null for votes that aren't on an amendment to a bill. */
   VoteAmendmentId: string | null;
+  /** From the Journal, eg 'Shall Amendment No. 1 be adopted?' */
+  VoteQuestion: string | null;
+  /** From the Journal, eg 'And so, Amendment No. 1 was not adopted.' */
+  VoteOutcome: string | null;
+  /** The Journal that prints the vote. null, like the other Journal columns, when it wasn't found there. */
+  VoteJournalId: string | null;
+  /** What the Journal prints about the item, from its start to the result, eg an amendment's full text. */
+  VoteJournalText: string | null;
 }
 
 export interface ChoiceRow {
@@ -139,4 +180,35 @@ export interface BillVersionRow {
   BillVersionWorkOrder: string;
   BillVersionPdfUrl: string | null;
   BillVersionFullText: string | null;
+}
+
+export interface AmendmentRow {
+  /** eg 'amd_34th_HB0016_H011'. Same as `VoteAmendmentId`. */
+  AmendmentId: string;
+  BillId: string;
+  LegislatureNumber: number;
+  AmendmentChamber: 'H' | 'S';
+  AmendmentNumber: number;
+  /** 1 for 'Amendment No. 1 to Amendment No. 11'; null for an amendment that isn't to another one. */
+  AmendmentSubNumber: number | null;
+  /** The Journal day it was offered. */
+  AmendmentDate: string;
+  /** As printed, eg 'Representative Saddler'. */
+  AmendmentOfferedBy: string;
+  /** 'adopted', 'failed', 'withdrawn', 'tabled' or 'out of order'; null when the Journal's wording isn't clear. */
+  AmendmentOutcome: string | null;
+  AmendmentText: string | null;
+  JournalId: string;
+}
+
+export interface JournalRow {
+  /** eg 'jrn_34th_H_2025-04-25' */
+  JournalId: string;
+  LegislatureNumber: number;
+  JournalChamber: 'H' | 'S';
+  JournalDate: string;
+  JournalStartPage: number | null;
+  JournalEndPage: number | null;
+  JournalPdfUrl: string | null;
+  JournalText: string | null;
 }

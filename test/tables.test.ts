@@ -27,6 +27,8 @@ import {
   slugify,
   splitVotes,
   voteId,
+  type BillRow,
+  type JournalRow,
   type Curated,
 } from '../src/tables/index.ts';
 import type { Member } from '../src/types.gen.ts';
@@ -104,6 +106,10 @@ describe('cleaning', () => {
     assert.deepEqual(parseAmendmentNumber('Amendment No. 1 to Amendment No. 3'), { number: 3, sub: 1 });
     assert.deepEqual(parseAmendmentNumber('Amendment No. 10 to Amendment No. 2'), { number: 2, sub: 10 });
     assert.deepEqual(parseAmendmentNumber('Amendment to Amendment No. 3'), { number: 3, sub: 1 });
+    assert.deepEqual(parseAmendmentNumber('Corrected Amendment No. 1 to 2d Corrected Amendment No. 39?'), {
+      number: 39,
+      sub: 1,
+    });
     assert.deepEqual(parseAmendmentNumber('CSHB 16(STA)\nSecond Reading\nAmendment No. 1'), { number: 1, sub: null });
     assert.deepEqual(
       parseAmendmentNumber('CSHB 263(FIN) am\nSecond Reading\nAmendment No. 2 to Amendment No. 70 as amended'),
@@ -374,5 +380,34 @@ describe('createTables', () => {
   it('uses the bundled lists by default', async () => {
     const t = createTables(createBasis({ fetch }));
     assert.ok((await t.people()).length > 500);
+  });
+
+  it('takes the outcome of a tabled amendment from the day it was decided', async () => {
+    const t = createTables(createBasis({ fetch: async () => assert.fail('no requests needed') }), { logger: silent });
+    const journal = (day: string, text: string): JournalRow => ({
+      JournalId: `jrn_34th_H_${day}`,
+      LegislatureNumber: 34,
+      JournalChamber: 'H',
+      JournalDate: day,
+      JournalStartPage: null,
+      JournalEndPage: null,
+      JournalPdfUrl: null,
+      JournalText: text,
+    });
+    const rows = await t.amendments({
+      legislature: 34,
+      bills: [{ BillId: 'bil_34th_HB0069' }] as BillRow[],
+      journals: [
+        journal('2025-03-11', 'HB 69\n\nAnd so, Amendment No. 23 was adopted.'),
+        journal(
+          '2025-03-10',
+          'HB 69\n\nAmendment No. 23 was offered by Representative Lee:\n\nPage 1\n\nAmendment No. 23 was tabled.',
+        ),
+      ],
+    });
+    assert.deepEqual(
+      rows.map((r) => [r.AmendmentId, r.AmendmentDate, r.AmendmentOutcome]),
+      [['amd_34th_HB0069_H023', '2025-03-10', 'adopted']],
+    );
   });
 });

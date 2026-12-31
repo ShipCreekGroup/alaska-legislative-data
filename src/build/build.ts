@@ -24,10 +24,12 @@ import {
   createTables,
   parseOrdinal,
   type Curated,
+  type JournalRow,
   type TableName,
 } from '../tables/index.ts';
 import { writeCsv } from './csv.ts';
 import { FIRST_VERSION_LEGISLATURE } from './fetch.ts';
+import { pdfText } from './pdf.ts';
 import { HistoryTable } from './history.ts';
 
 export interface BuildOptions {
@@ -39,6 +41,8 @@ export interface BuildOptions {
   logger?: Logger;
   /** The git commit of the code, for the `build` table. Default: see `codeCommit()`. */
   commit?: string | null;
+  /** Reads the text of sponsor statements. Default: `pdfText` (needs `unpdf`). */
+  pdfText?: (pdf: Uint8Array) => Promise<string>;
   /** For the `build` table's BuiltAt. Default: the current time. */
   now?: Date;
 }
@@ -106,6 +110,8 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
       legislatureOfKey,
       tmp,
     ),
+    amendments: new HistoryTable('amendments', COLUMNS.amendments, key(['AmendmentId']), legislatureOfKey, tmp),
+    journals: new HistoryTable('journals', COLUMNS.journals, key(['JournalId']), legislatureOfKey, tmp),
   };
 
   try {
@@ -126,15 +132,26 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
           createBasis({ fetch: replayFetch(opts.raw, view), maxAttempts: 1, logger: quiet }),
           {
             curated,
+            pdfText: opts.pdfText ?? pdfText,
             logger: { warn: (m: string) => void (isLast && warnings.add(m)) },
           },
         );
-        let bills, votes, versions;
+        let bills, votes, versions, amendments;
+        let journals: JournalRow[];
         try {
-          bills = await replay.bills({ legislature: leg });
+          bills = await replay.bills({ legislature: leg, sponsorStatements: true });
+          try {
+            journals = await replay.journals({ legislature: leg });
+          } catch (e) {
+            // Legislatures fetched before Journals were still have everything else.
+            if (!(e instanceof NotInStoreError)) throw e;
+            warnings.add(`Legislature ${leg}: no Journals fetched yet`);
+            journals = [];
+          }
+          amendments = await replay.amendments({ legislature: leg, bills, journals });
           votes =
             leg >= FIRST_VOTE_LEGISLATURE
-              ? await replay.votes({ legislature: leg, bills })
+              ? await replay.votes({ legislature: leg, bills, journals })
               : { votes: [], choices: [] };
           versions =
             leg >= FIRST_VERSION_LEGISLATURE
@@ -155,6 +172,8 @@ export async function build(opts: BuildOptions): Promise<BuildSummary> {
           tables.votes.apply(date, leg, votes.votes),
           tables.choices.apply(date, leg, votes.choices),
           tables.bill_versions.apply(date, leg, versions),
+          tables.amendments.apply(date, leg, amendments),
+          tables.journals.apply(date, leg, journals),
         ];
         builds++;
         const added = changes.reduce((n, c) => n + c.added, 0);

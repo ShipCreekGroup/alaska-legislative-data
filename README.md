@@ -1,6 +1,6 @@
 # Alaska Legislative Data
 
-Clean data on the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, and full bill text. Covers legislatures **12–34** (roughly 1981–2026);
+Clean data on the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, full bill text, floor amendments, sponsor statements, and the House and Senate Journals. Covers legislatures **12–34** (roughly 1981–2026);
 
 We fetch and clean the data daily, keep the history of every row, and publish the results to the
 [releases page](https://github.com/ShipCreekGroup/alaska-legislative-data/releases).
@@ -57,6 +57,28 @@ const legislature = await basis.sessions.get({ session: 34 });
 const text = await basis.billText.get({ session: 34, bill: 'HB 16', version: 'A' });
 ```
 
+The client covers the BASIS API only. Some files aren't in it, though it may link to them; those come
+from akleg.gov's website through `createWebsite` (exported from the same package):
+
+```ts
+import { createBasis, createWebsite, secureUrl } from 'alaska-legislative-api';
+
+const basis = createBasis();
+const website = createWebsite({ http: basis.http }); // shares the client's rate limit
+const [bill] = await basis.bills.list({ session: 34, query: { bills: { bill: 'HB 16' }, sponsors: true } });
+const pdf = await website.file(secureUrl(bill.SponsorUrl)); // the sponsor statement
+const documents = await website.billDocuments({ session: 33, bill: 'HB 50' });
+```
+
+| Data                    | Where it comes from                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| Bills, votes, members   | API                                                                                       |
+| Journals                | API: `sessions` with `journals;chamber=H;date=2025-04-25;fulltext=true`                   |
+| Floor amendments        | Read out of the Journal text (`src/tables/journal.ts`); the API has no endpoint for them  |
+| Sponsor statement links | API (`SponsorUrl`, only with `sponsors`) for the 34th; before it, the website's bill page |
+| Sponsor statements      | Website: `/basis/get_documents.asp`                                                       |
+| Bill text               | Website: `/basis/Bill/Plaintext`                                                          |
+
 Endpoint groups: `bills`, `committees`, `meetings` and `members` each have `list()` and `count()`
 (a HEAD request, nothing downloaded); `sessions.get()` returns one legislature; `billText.get()`
 returns a bill version's plain text with line numbers removed (`getRaw()` returns it as served);
@@ -98,7 +120,14 @@ const members = await tables.members({ legislature: 34 });
 const bills = await tables.bills({ legislature: 34 });
 const { votes, choices } = await tables.votes({ legislature: 34 }); // one request per member
 const versions = await tables.billVersions({ legislature: 34, bills: ['HB 16'] });
+const journals = await tables.journals({ legislature: 34 }); // one request per chamber and day
+const amendments = await tables.amendments({ legislature: 34, journals, bills });
 ```
+
+The columns that need many more requests are null unless you ask for them: `tables.votes({ ..., journals })`
+fills in the Journal columns, and `tables.bills({ ..., sponsorStatements: true })` the sponsor statement
+ones. Statement text also needs a PDF reader, passed to `createTables` as `pdfText`; the command line
+tool uses [unpdf](https://github.com/unjs/unpdf).
 
 The hand-kept people and members lists are bundled (about 88 KB, 22 KB gzipped). Pass
 `curated` to use your own, and `logger` to collect data warnings.
@@ -113,7 +142,7 @@ if `setTimeout` doesn't exist there.
 
 ### Command line
 
-Needs Node 22.18 or later. From a clone of this repo, run `node src/cli.ts` instead of `npx akleg`. Add `--validate` to any command to log responses that don't match the schema.
+Needs Node 22.18 or later, and `unpdf` for `build`. From a clone of this repo, run `node src/cli.ts` instead of `npx akleg`. Add `--validate` to any command to log responses that don't match the schema.
 
 ```bash
 npx akleg count bills --session 34
@@ -137,7 +166,18 @@ Only two things are stored as sources of truth; everything else is rebuilt from 
 
 `akleg fetch` downloads the current legislature (all of them on the first run, which takes hours,
 mostly bill text) through the same `tables` code that builds the tables, recording every response.
-Bill text is downloaded once per version.
+Bill text is downloaded once per version, sponsor statements once per document, and a day's Journal
+each night until two weeks after it, since Journals are corrected for a while.
+
+**Journals, amendments and sponsor statements of closed legislatures** aren't fetched by the nightly
+job. Run the workflow once with `legislatures: all` to fill them in (see below); until then those rows
+are missing and those columns empty for legislatures 19–33. It's about 17,000 requests, so expect
+hours; an interrupted run picks up where it stopped.
+
+The Journal prints a vote's title and tally but not its number, so a vote is linked to the Journal only
+when title, yeas and nays all match, on the nearest day. In the three legislatures tested (21st, 28th
+and 34th) that links 98% of votes. The rest are confirmations of appointees in joint session, which
+the daily Journals don't print.
 
 `akleg build` replays the raw store to rebuild the tables as of each fetch date and compares
 consecutive dates row by row. It writes each table twice: `X.csv` with the current rows and

@@ -2,13 +2,23 @@
 // Skipped unless LIVE=1 (`pnpm test:live`). Run daily in CI to notice API changes early.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BasisError, createBasis, currentLegislature, type Endpoint, type RequestParams } from '../src/client.ts';
+import {
+  BasisError,
+  createBasis,
+  createWebsite,
+  currentLegislature,
+  secureUrl,
+  type Endpoint,
+  type RequestParams,
+} from '../src/client.ts';
+import { isSponsorStatement } from '../src/tables/index.ts';
 import { validate } from '../src/zod.ts';
 import { describeErrors, validator } from './validate.ts';
 
 const live = process.env.LIVE === '1';
 const leg = currentLegislature();
 const basis = createBasis({ maxConcurrency: 3 });
+const website = createWebsite({ http: basis.http });
 
 const RESPONSE_TYPE: Record<Endpoint, string> = {
   bills: 'BillsResponse',
@@ -50,6 +60,8 @@ const CASES: Array<[Endpoint, RequestParams<object>]> = [
   ],
   ['sessions', { session: leg }],
   ['sessions', { session: 13 }],
+  ['sessions', { session: 34, query: { journals: { chamber: 'S', date: '2025-04-16', fulltext: true } } }],
+  ['bills', { session: 34, query: { sponsors: true }, range: 20 }],
   ['sessions', { session: leg, query: { journals: { startdate: '2025-01-21', enddate: '2025-01-23' } } }],
 ];
 
@@ -70,6 +82,17 @@ describe('live API matches schema/basis.schema.json', { skip: !live && 'set LIVE
 
   it('counts', async () => {
     assert.ok((await basis.members.count({ session: leg })) >= 60);
+  });
+
+  it('links to sponsor statements when asked for sponsors', async () => {
+    const [bill] = await basis.bills.list({ session: 34, query: { bills: { bill: 'HB 16' }, sponsors: true } });
+    const file = await website.file(secureUrl(bill!.SponsorUrl));
+    assert.match(new TextDecoder('latin1').decode(file.subarray(0, 1024)), /%PDF-/);
+  });
+
+  it("lists documents on older bills' pages", async () => {
+    const docs = await website.billDocuments({ session: 33, bill: 'HB 50' });
+    assert.ok(docs.some((d) => isSponsorStatement(d.name)));
   });
 
   it('serves bill text', async () => {

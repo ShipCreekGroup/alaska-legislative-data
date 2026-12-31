@@ -37,6 +37,7 @@ export interface AmendmentNumber {
  * The amendment a vote is about, from the last line of its title:
  * 'Amendment No. 2' -> { number: 2, sub: null },
  * 'Amendment No. 10 to Amendment No. 2' -> { number: 2, sub: 10 },
+ * 'Corrected Amendment No. 1 to 2d Corrected Amendment No. 39' -> { number: 39, sub: 1 },
  * 'Amendment to Amendment No. 3' -> { number: 3, sub: 1 }.
  * Text around it is allowed, eg 'Amendment No. 2 as amended', 'Amendment No. 4/Table',
  * 'Rescind Previous Action/Amendment No. 7'. null when the vote isn't on a numbered amendment.
@@ -44,9 +45,11 @@ export interface AmendmentNumber {
 export function parseAmendmentNumber(title: string | null): AmendmentNumber | null {
   if (title === null) return null;
   const last = title.split('\n').at(-1)!;
-  const toAmendment = /Amendment No\.\s*(\d+)\s+to\s+Amendment No\.\s*(\d+)/i.exec(last);
+  const toAmendment = /Amendment No\.\s*(\d+)(?:\s+as amended)?\s+to\s+(?:\S+\s+){0,2}?Amendment No\.\s*(\d+)/i.exec(
+    last,
+  );
   if (toAmendment) return { number: Number(toAmendment[2]), sub: Number(toAmendment[1]) };
-  const unnumbered = /Amendment to Amendment No\.\s*(\d+)/i.exec(last);
+  const unnumbered = /Amendment to (?:\S+\s+){0,2}?Amendment No\.\s*(\d+)/i.exec(last);
   if (unnumbered) return { number: Number(unnumbered[1]), sub: 1 };
   const plain = /Amendment No\.\s*(\d+)/i.exec(last);
   return plain ? { number: Number(plain[1]), sub: null } : null;
@@ -72,6 +75,8 @@ export function cleanBill(leg: number, b: Bill): BillRow {
     BillStatusDate: parseIsoDate(b.StatusDate),
     BillSubjects: b.Subjects ?? [],
     BillVetoed: typeof b.Vetoed === 'boolean' ? b.Vetoed : null,
+    BillSponsorStatementUrl: null,
+    BillSponsorStatementText: null,
   };
 }
 
@@ -158,6 +163,10 @@ function cleanVote(leg: number, voteNum: string, vote: Vote, billIds: Set<string
     VoteAmendmentNumber: amendment?.number ?? null,
     VoteSubAmendmentNumber: amendment?.sub ?? null,
     VoteAmendmentId: amendment && billNumber ? voteAmendmentId(leg, billNumber, chamber, amendment) : null,
+    VoteQuestion: null,
+    VoteOutcome: null,
+    VoteJournalId: null,
+    VoteJournalText: null,
   };
 }
 

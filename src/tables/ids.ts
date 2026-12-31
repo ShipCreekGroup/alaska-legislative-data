@@ -9,6 +9,7 @@
 //   VoteId         vot_34th_H0396                legislature, roll-call number
 //   AmendmentId    amd_34th_HB0016_H011          legislature, bill code, chamber + amendment number
 //                  amd_34th_HB0016_H002_10       ... + sub-amendment (No. 10 to No. 2)
+//   JournalId      jrn_34th_H_2025-04-25         legislature, chamber, date
 
 /** 34 -> '34th', 1 -> '01st', 22 -> '22nd'. Two digits last until the 100th Legislature. */
 export function ordinal(legislature: number): string {
@@ -90,6 +91,12 @@ export function rollCall(voteNum: string): string {
 
 export function voteId(legislature: number, voteNum: string): string {
   return `vot_${ordinal(legislature)}_${rollCall(voteNum)}`;
+}
+
+export function journalId(legislature: number, chamber: string, date: string): string {
+  if (chamber !== 'H' && chamber !== 'S') throw new Error(`Not a chamber: ${chamber}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`Not a date: ${date}`);
+  return `jrn_${ordinal(legislature)}_${chamber}_${date}`;
 }
 
 export function amendmentId(

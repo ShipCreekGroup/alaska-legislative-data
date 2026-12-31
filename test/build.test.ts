@@ -96,6 +96,47 @@ function version(letter: string) {
   };
 }
 
+function journal(day: number, fulltext: boolean) {
+  const lines = [
+    'HB 1',
+    '',
+    'Amendment No. 1 was offered by Representative Lee:',
+    '',
+    'Page 1, line 1:',
+    '    Delete "a"',
+    '',
+    'Representative Lee moved and asked unanimous consent that',
+    'Amendment No. 1 be adopted.',
+    '',
+    'There being no objection, Amendment No. 1 was adopted.',
+    '',
+    'The question being:  "Shall HB 1 pass the House?"  The roll was taken',
+    'with the following result:',
+    '',
+    'HB 1',
+    'Third Reading',
+    '',
+    '\x16YEAS:  1   NAYS:  1   EXCUSED:  0   ABSENT:  0 \x17',
+    '',
+    `And so, HB 1 failed.${day >= 2 ? ' (Corrected)' : ''}`,
+  ];
+  return {
+    Chamber: 'H',
+    JournalDate: '2026-04-02',
+    StartPage: '0001',
+    EndPage: '0002',
+    IsDraft: 'N',
+    VideoFiles: [],
+    AudioFiles: [],
+    Url: fulltext ? 'https://x/H2026-04-02.PDF' : null,
+    Mime: fulltext ? 'text/plain' : null,
+    Encoding: fulltext ? 'base64' : null,
+    Data: fulltext ? Buffer.from(lines.join('\r\n')).toString('base64') : null,
+  };
+}
+
+const STATEMENT_URL = 'http://www.akleg.gov/basis/get_documents.asp?session=34&docid=7';
+
 /** The API as it looks on day 1, 2 or 3. */
 function api(day: number) {
   return fakeFetch((url, init) => {
@@ -104,6 +145,12 @@ function api(day: number) {
       return response('{"Basis":{"Error":{"Code":"BaoSystemFault","Description":"Invalid Session Number."},}}');
     }
     if (url.includes('/Plaintext/')) return response(`\r\n00 HOUSE BILL NO. 1 ${/HB0001(\w)$/.exec(url)![1]}\r\n`);
+    if (url.includes('get_documents'))
+      return { ...response(''), arrayBuffer: async () => new TextEncoder().encode('%PDF-1.4').buffer as ArrayBuffer };
+    if (url.includes('/basis/sessions'))
+      return response(JSON.stringify({ Basis: { Session: { Journals: [journal(day, q.includes('fulltext'))] } } }));
+    if (url.includes('/basis/bills') && q === 'sponsors')
+      return response(JSON.stringify({ Basis: { Bills: [{ ...bill('HB   1', 'x'), SponsorUrl: STATEMENT_URL }] } }));
     if (url.includes('/basis/bills') && q === 'subjects') {
       const bills = [bill('HB   1', day === 1 ? 'OLD TITLE' : 'NEW TITLE')];
       if (day === 1) bills.push(bill('HB   2', 'WITHDRAWN LATER'));
@@ -180,6 +227,26 @@ describe('fetch refetch modes', () => {
     assert.ok(always.calls > 0);
   });
 
+  it("stops re-requesting a day's Journal two weeks after it", async () => {
+    const store = new FileStore(mkdtempSync(join(tmpdir(), 'akleg-journal-')));
+    const texts: number[] = [];
+    for (const date of ['2026-04-10', '2026-04-20', '2026-04-21']) {
+      const fetch = api(1);
+      await fetchRaw({
+        raw: new RawStore(store),
+        curated,
+        logger: silent,
+        date,
+        now: new Date(`${date}T12:00:00Z`),
+        legislatures: [34],
+        client: { fetch, sleep: async () => {} },
+      });
+      const isJournalText = (q = '') => q.startsWith('journals') && q.includes('fulltext');
+      texts.push(fetch.calls.filter((c) => isJournalText(c.init.headers['X-Alaska-Legislature-Basis-Query'])).length);
+    }
+    assert.deepEqual(texts, [1, 1, 0]);
+  });
+
   it('always re-requests the current legislature', async () => {
     const store = new FileStore(mkdtempSync(join(tmpdir(), 'akleg-refetch-')));
     await run(store, '2027-03-01', 'as-needed', [35]);
@@ -194,6 +261,7 @@ describe('fetch and build', () => {
     const store = new FileStore(join(dir, 'store'));
     const now = new Date('2026-04-05T12:00:00Z');
     const texts: number[] = [];
+    const documents: number[] = [];
     for (const [day, date] of [
       [1, '2026-04-01'],
       [2, '2026-04-02'],
@@ -214,9 +282,11 @@ describe('fetch and build', () => {
           summary.legislatures,
           [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34],
         );
+      documents.push(fetch.calls.filter((c) => c.url.includes('get_documents')).length);
       texts.push(fetch.calls.filter((c) => c.url.includes('Plaintext')).length);
     }
     assert.deepEqual(texts, [1, 1, 0], 'each version is downloaded once');
+    assert.deepEqual(documents, [1, 0, 0], 'the sponsor statement is downloaded once');
 
     const out = join(dir, 'out');
     const summary = await build({
@@ -226,6 +296,7 @@ describe('fetch and build', () => {
       logger: silent,
       commit: 'abc123',
       now: new Date('2026-04-05T13:00:00Z'),
+      pdfText: async () => 'Why HB 1',
     });
     assert.deepEqual(summary.dates, ['2026-04-01', '2026-04-02', '2026-04-03']);
     assert.equal(summary.builds, 2, 'day 3 had the same responses as day 2, so it was skipped');
@@ -250,6 +321,44 @@ describe('fetch and build', () => {
         ['vot_34th_H0001', 'Typed by hand'],
         ['vot_34th_H0002', ''],
       ],
+    );
+    assert.deepEqual(
+      (await read('bills')).map((b) => [b.BillSponsorStatementUrl, b.BillSponsorStatementText]),
+      [[STATEMENT_URL.replace('http:', 'https:'), 'Why HB 1']],
+    );
+    assert.deepEqual(
+      (await read('votes_history')).map((v) => [v.VoteId, v.VoteJournalId, v.VoteQuestion, v.VoteOutcome, v.ValidTo]),
+      [
+        // Day 1's Journal is corrected on day 2, which is a new version of the vote.
+        ['vot_34th_H0001', 'jrn_34th_H_2026-04-02', 'Shall HB 1 pass the House?', 'And so, HB 1 failed.', '2026-04-02'],
+        [
+          'vot_34th_H0001',
+          'jrn_34th_H_2026-04-02',
+          'Shall HB 1 pass the House?',
+          'And so, HB 1 failed. (Corrected)',
+          null,
+        ],
+        ['vot_34th_H0002', null, null, null, null],
+      ],
+    );
+    assert.deepEqual(await read('amendments'), [
+      {
+        AmendmentId: 'amd_34th_HB0001_H001',
+        BillId: 'bil_34th_HB0001',
+        LegislatureNumber: '34',
+        AmendmentChamber: 'H',
+        AmendmentNumber: '1',
+        AmendmentSubNumber: null,
+        AmendmentDate: '2026-04-02',
+        AmendmentOfferedBy: 'Representative Lee',
+        AmendmentOutcome: 'adopted',
+        AmendmentText: 'Page 1, line 1:\n    Delete "a"',
+        JournalId: 'jrn_34th_H_2026-04-02',
+      },
+    ]);
+    assert.deepEqual(
+      (await read('journals')).map((j) => [j.JournalId, j.JournalStartPage, j.JournalEndPage, j.JournalPdfUrl]),
+      [['jrn_34th_H_2026-04-02', '1', '2', 'https://x/H2026-04-02.PDF']],
     );
     assert.deepEqual(
       (await read('choices_history')).map((c) => [c.VoteId, c.MemberId, c.Choice, c.ValidFrom, c.ValidTo]),

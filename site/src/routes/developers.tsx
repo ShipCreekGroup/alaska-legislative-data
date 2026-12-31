@@ -52,8 +52,8 @@ function Developers() {
           <div class="max-w-xl">
             <div class="font-display font-bold">export.zip</div>
             <p class="text-sm text-muted-foreground">
-              All six tables (bills, bill versions, votes, individual choices, members, people) and their change
-              history, as CSV, Parquet and one DuckDB database file. Rebuilt every night.
+              All eight tables (bills, bill versions, votes, individual choices, members, people, amendments, Journals)
+              and their change history, as CSV, Parquet and one DuckDB database file. Rebuilt every night.
             </p>
           </div>
           <a class={buttonVariants()} href={ZIP}>

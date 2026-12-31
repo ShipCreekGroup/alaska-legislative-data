@@ -18,9 +18,9 @@ export const Route = createFileRoute('/llms.txt')({
 Every record has a permanent page, a Markdown copy and a JSON copy. IDs are stable and match the downloadable tables.
 
 ## Pages
-- ${SITE_URL}/bills/<BillId>: a bill, its versions and every floor vote on it
+- ${SITE_URL}/bills/<BillId>: a bill, its sponsor statement, versions, floor amendments (full text) and every floor vote on it
 - ${SITE_URL}/bill-versions/<BillVersionId>: full text of one version
-- ${SITE_URL}/votes/<VoteId>: one roll call, with how each legislator voted
+- ${SITE_URL}/votes/<VoteId>: one roll call: what was voted on (Journal text, amendment text) and how each legislator voted
 - ${SITE_URL}/members/<MemberId>: one legislator's term and full voting record
 - ${SITE_URL}/people/<PersonId>: one legislator's whole career
 - ${SITE_URL}/legislatures/<number>: one two-year legislature (current: ${current})

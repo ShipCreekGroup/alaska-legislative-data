@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from './build/build.ts';
+import { cachedPdfText } from './build/pdf.ts';
 import { readCsvAll } from './build/csv.ts';
 import { fetchRaw } from './build/fetch.ts';
 import { publish } from './build/publish.ts';
@@ -138,7 +139,14 @@ async function main(argv: string[]): Promise<number> {
       });
       logger.info(`Done: ${summary.requests} responses, ${summary.warnings.length} warnings`);
     } else {
-      const summary = await build({ raw, curated, logger, outDir: values.out!, date: values.date });
+      const summary = await build({
+        raw,
+        curated,
+        logger,
+        outDir: values.out!,
+        date: values.date,
+        pdfText: cachedPdfText(values.cache!),
+      });
       logger.info(
         `Done: ${summary.dates.length} dates, ${summary.builds} builds.`,
         JSON.stringify(summary.rows),

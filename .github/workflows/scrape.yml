@@ -82,7 +82,7 @@ jobs:
         run: |
           curl -fsSL https://install.duckdb.org/v2.0.1/duckdb-cli-linux-amd64.tar.gz | tar -xzf - -C "$RUNNER_TEMP"
           cd export && "$RUNNER_TEMP/duckdb" < ../scripts/build-duckdb.sql
-          "$RUNNER_TEMP/duckdb" ak_leg.duckdb -c "SELECT 'bills' AS t, count(*) FROM bills UNION ALL SELECT 'votes', count(*) FROM votes UNION ALL SELECT 'choices', count(*) FROM choices UNION ALL SELECT 'billVersions', count(*) FROM billVersions"
+          "$RUNNER_TEMP/duckdb" ak_leg.duckdb -c "SELECT 'bills' AS t, count(*) FROM bills UNION ALL SELECT 'votes', count(*) FROM votes UNION ALL SELECT 'choices', count(*) FROM choices UNION ALL SELECT 'billVersions', count(*) FROM billVersions UNION ALL SELECT 'amendments', count(*) FROM amendments UNION ALL SELECT 'journals', count(*) FROM journals"
 
       - name: Publish to R2 (published/<date>/ and published/latest/; the last 30 days are kept)
         run: node src/cli.ts publish --store r2 --dir export

@@ -34,17 +34,20 @@ SELECT * REPLACE (
        WHEN BillSubjects = '[]' THEN []::VARCHAR[]
        ELSE string_split(BillSubjects[2:-2], ', ') END AS BillSubjects
 )
-FROM read_csv('bills_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+FROM read_csv('bills_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
   'BillId': 'VARCHAR', 'LegislatureNumber': 'INTEGER', 'BillNumber': 'VARCHAR', 'BillName': 'VARCHAR',
-  'BillShortTitle': 'VARCHAR', 'BillStatusDate': 'DATE', 'BillSubjects': 'VARCHAR', 'BillVetoed': 'BOOLEAN', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+  'BillShortTitle': 'VARCHAR', 'BillStatusDate': 'DATE', 'BillSubjects': 'VARCHAR', 'BillVetoed': 'BOOLEAN',
+  'BillSponsorStatementUrl': 'VARCHAR', 'BillSponsorStatementText': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
 CREATE OR REPLACE TABLE votes_history AS
 SELECT *
-FROM read_csv('votes_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, columns = {
+FROM read_csv('votes_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
   'VoteId': 'VARCHAR', 'BillId': 'VARCHAR', 'VoteNumber': 'INTEGER', 'VoteDate': 'DATE', 'VoteTitle': 'VARCHAR',
   'LegislatureNumber': 'INTEGER', 'VoteChamber': 'VARCHAR', 'VoteDescription': 'VARCHAR',
-  'VoteAmendmentNumber': 'INTEGER', 'VoteSubAmendmentNumber': 'INTEGER', 'VoteAmendmentId': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+  'VoteAmendmentNumber': 'INTEGER', 'VoteSubAmendmentNumber': 'INTEGER', 'VoteAmendmentId': 'VARCHAR',
+  'VoteQuestion': 'VARCHAR', 'VoteOutcome': 'VARCHAR', 'VoteJournalId': 'VARCHAR', 'VoteJournalText': 'VARCHAR',
+  'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
 CREATE OR REPLACE TABLE choices_history AS
@@ -58,6 +61,20 @@ SELECT * FROM read_csv('bill_versions_history.csv', header = true, delim = ',', 
   'BillVersionName': 'VARCHAR', 'BillVersionIntroDate': 'DATE', 'BillVersionPassedHouse': 'DATE',
   'BillVersionPassedSenate': 'DATE', 'BillVersionWorkOrder': 'VARCHAR', 'BillVersionPdfUrl': 'VARCHAR',
   'BillVersionFullText': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+});
+
+CREATE OR REPLACE TABLE amendments_history AS
+SELECT * FROM read_csv('amendments_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
+  'AmendmentId': 'VARCHAR', 'BillId': 'VARCHAR', 'LegislatureNumber': 'INTEGER', 'AmendmentChamber': 'VARCHAR',
+  'AmendmentNumber': 'INTEGER', 'AmendmentSubNumber': 'INTEGER', 'AmendmentDate': 'DATE', 'AmendmentOfferedBy': 'VARCHAR',
+  'AmendmentOutcome': 'VARCHAR', 'AmendmentText': 'VARCHAR', 'JournalId': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+});
+
+CREATE OR REPLACE TABLE journals_history AS
+SELECT * FROM read_csv('journals_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
+  'JournalId': 'VARCHAR', 'LegislatureNumber': 'INTEGER', 'JournalChamber': 'VARCHAR', 'JournalDate': 'DATE',
+  'JournalStartPage': 'INTEGER', 'JournalEndPage': 'INTEGER', 'JournalPdfUrl': 'VARCHAR', 'JournalText': 'VARCHAR',
+  'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
 -- When each legislature was last fetched from akleg.gov, as of the build's snapshot.
@@ -99,12 +116,26 @@ ALTER TABLE billVersions_history ALTER BillVersionName SET NOT NULL;
 ALTER TABLE billVersions_history ALTER BillVersionIntroDate SET NOT NULL;
 ALTER TABLE billVersions_history ALTER BillVersionWorkOrder SET NOT NULL;
 ALTER TABLE billVersions_history ALTER BillVersionPdfUrl SET NOT NULL;
+ALTER TABLE amendments_history ALTER AmendmentId SET NOT NULL;
+ALTER TABLE amendments_history ALTER BillId SET NOT NULL;
+ALTER TABLE amendments_history ALTER LegislatureNumber SET NOT NULL;
+ALTER TABLE amendments_history ALTER AmendmentChamber SET NOT NULL;
+ALTER TABLE amendments_history ALTER AmendmentNumber SET NOT NULL;
+ALTER TABLE amendments_history ALTER AmendmentDate SET NOT NULL;
+ALTER TABLE amendments_history ALTER AmendmentOfferedBy SET NOT NULL;
+ALTER TABLE amendments_history ALTER JournalId SET NOT NULL;
+ALTER TABLE journals_history ALTER JournalId SET NOT NULL;
+ALTER TABLE journals_history ALTER LegislatureNumber SET NOT NULL;
+ALTER TABLE journals_history ALTER JournalChamber SET NOT NULL;
+ALTER TABLE journals_history ALTER JournalDate SET NOT NULL;
 ALTER TABLE people_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE members_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE bills_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE votes_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE choices_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE billVersions_history ALTER ValidFrom SET NOT NULL;
+ALTER TABLE amendments_history ALTER ValidFrom SET NOT NULL;
+ALTER TABLE journals_history ALTER ValidFrom SET NOT NULL;
 ALTER TABLE fetches ALTER Legislature SET NOT NULL;
 ALTER TABLE fetches ALTER FetchedAt SET NOT NULL;
 ALTER TABLE fetches ALTER FetchDate SET NOT NULL;
@@ -118,6 +149,8 @@ CREATE OR REPLACE VIEW bills AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM bills
 CREATE OR REPLACE VIEW votes AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM votes_history WHERE ValidTo IS NULL;
 CREATE OR REPLACE VIEW choices AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM choices_history WHERE ValidTo IS NULL;
 CREATE OR REPLACE VIEW billVersions AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM billVersions_history WHERE ValidTo IS NULL;
+CREATE OR REPLACE VIEW amendments AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM amendments_history WHERE ValidTo IS NULL;
+CREATE OR REPLACE VIEW journals AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM journals_history WHERE ValidTo IS NULL;
 
 -- Parquet copies, for DuckDB-WASM and other tools.
 COPY people_history TO 'people_history.parquet' (FORMAT parquet, COMPRESSION zstd);
@@ -132,5 +165,9 @@ COPY choices_history TO 'choices_history.parquet' (FORMAT parquet, COMPRESSION z
 COPY (FROM choices) TO 'choices.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY billVersions_history TO 'bill_versions_history.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY (FROM billVersions) TO 'bill_versions.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY amendments_history TO 'amendments_history.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY (FROM amendments) TO 'amendments.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY journals_history TO 'journals_history.parquet' (FORMAT parquet, COMPRESSION zstd);
+COPY (FROM journals) TO 'journals.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY fetches TO 'fetches.parquet' (FORMAT parquet, COMPRESSION zstd);
 COPY build TO 'build.parquet' (FORMAT parquet, COMPRESSION zstd);

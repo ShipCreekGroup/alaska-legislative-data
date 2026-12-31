@@ -6,6 +6,7 @@ import {
   CHOICE,
   SITE_URL,
   akleg,
+  amendmentName,
   chamberName,
   legFull,
   legName,
@@ -14,6 +15,7 @@ import {
   memberTitleShort,
   partyName,
   partyPlural,
+  underlined,
   voteMotion,
   voteVersion,
 } from '~/lib/format';
@@ -46,6 +48,17 @@ function header(title: string, path: string, facts: [string, string | null | und
   ].join('\n');
 }
 
+const fenced = (s: string) => '```text\n' + s.replace(/```/g, "'''") + '\n```';
+/** Words an amendment adds to existing law are underlined in the Journal, which plain text can't show. */
+const journalText = (s: string) =>
+  fenced(
+    underlined(s)
+      .map((t) => (t.added ? `{+${t.text}+}` : t.text))
+      .join(''),
+  );
+const JOURNAL_NOTE =
+  'As printed in the Journal. `{+words+}` would be added to existing law, `[WORDS IN BRACKETED CAPITALS]` removed from it.';
+
 function bill(b: Bill): string {
   const path = paths.bill(b.id);
   return [
@@ -59,6 +72,15 @@ function bill(b: Bill): string {
     ]),
     billSummary(b),
     '',
+    ...(b.statementUrl
+      ? [
+          '## Sponsor statement',
+          '',
+          `Original document: ${b.statementUrl}`,
+          '',
+          ...(b.statement ? [fenced(b.statement), ''] : []),
+        ]
+      : []),
     `## Versions (${b.versions.length})`,
     '',
     b.versions.length
@@ -75,6 +97,20 @@ function bill(b: Bill): string {
         )
       : 'None recorded.',
     '',
+    ...(b.amendments.length
+      ? [
+          `## Floor amendments (${b.amendments.length})`,
+          '',
+          JOURNAL_NOTE,
+          '',
+          ...b.amendments.flatMap((a) => [
+            `### ${chamberName(a.chamber)} amendment ${amendmentName(a)}, ${a.date}, by ${a.offeredBy}: ${a.outcome ?? 'outcome not found'}`,
+            '',
+            a.text ? journalText(a.text) : 'Text not found.',
+            '',
+          ]),
+        ]
+      : []),
     `## Floor votes (${b.votes.length})`,
     '',
     b.votes.length
@@ -112,7 +148,7 @@ function version(v: BillVersion): string {
     '',
     '## Full text',
     '',
-    v.fullText ? '```text\n' + v.fullText.replace(/```/g, "'''") + '\n```' : 'Not available. See the official PDF.',
+    v.fullText ? fenced(v.fullText) : 'Not available. See the official PDF.',
     '',
   ].join('\n');
 }
@@ -133,7 +169,15 @@ function vote(v: Vote): string {
             ? `${link(`${v.billNumber} ${v.billTitle ?? ''}`.trim(), paths.bill(v.billId))} (\`${v.billId}\`)`
             : 'none',
         ],
-        ['Version voted on', voteVersion(v.title)],
+        [
+          'Version voted on',
+          v.version
+            ? `${voteVersion(v.title)}, text: ${link(v.version.name, paths.version(v.version.id))}`
+            : voteVersion(v.title),
+        ],
+        ['Question', v.question],
+        ['Outcome', v.outcome],
+        ['Journal PDF', v.journalUrl],
         [
           'Amendment',
           v.amendment ? `No. ${v.amendment}${v.subAmendment ? `, sub-amendment ${v.subAmendment}` : ''}` : null,
@@ -144,6 +188,7 @@ function vote(v: Vote): string {
     ),
     voteSummary(v),
     '',
+    ...(v.journalText ? ['## What was voted on', '', JOURNAL_NOTE, '', journalText(v.journalText), ''] : []),
     '## By party',
     '',
     table(

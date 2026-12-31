@@ -37,12 +37,17 @@ export function requestKey(e: Pick<LogEntry, 'url' | 'query' | 'range'>): string
 }
 
 export function legislatureOfUrl(url: string): number | null {
-  const m = /[?&]session=(\d+)/.exec(url) ?? /\/Plaintext\/(\d+)\?/.exec(url);
+  const m = /[?&]session=(\d+)/.exec(url) ?? /\/(?:Plaintext|Detail)\/(\d+)\?/.exec(url);
   return m ? Number(m[1]) : null;
 }
 
 export function isTextUrl(url: string): boolean {
   return url.includes('/Plaintext/');
+}
+
+/** A document such as a sponsor statement: binary, and a changed document gets a new URL. */
+export function isDocumentUrl(url: string): boolean {
+  return url.includes('/get_documents.asp?');
 }
 
 export interface RawStoreOptions {
@@ -102,7 +107,7 @@ export class RawStore {
   }
 
   /** Store a body if it's new. Returns its hash. */
-  async putBody(body: string): Promise<string> {
+  async putBody(body: string | Uint8Array): Promise<string> {
     const hash = sha256Hex(body);
     if (!this.known.has(hash)) {
       const gz = gzipSync(body);
@@ -116,19 +121,25 @@ export class RawStore {
   async getBody(hash: string): Promise<string> {
     const hit = this.memo.get(hash);
     if (hit !== undefined) return hit;
+    const body = Buffer.from(await this.getBytes(hash)).toString('utf8');
+    if (this.memoSize + body.length <= this.memoryBudget) {
+      this.memo.set(hash, body);
+      this.memoSize += body.length;
+    }
+    return body;
+  }
+
+  /** For bodies that aren't text. Not kept in memory. */
+  async getBytes(hash: string): Promise<Uint8Array> {
     let gz = await this.readCache(hash);
     if (!gz) {
       gz = await this.blobs.get(RawStore.objectKey(hash));
       if (!gz) throw new Error(`Raw store is missing object ${hash}`);
       await this.writeCache(hash, gz);
     }
-    const body = gunzipSync(gz).toString('utf8');
-    if (sha256Hex(body) !== hash) throw new Error(`Raw object ${hash} doesn't match its hash`);
-    if (this.memoSize + body.length <= this.memoryBudget) {
-      this.memo.set(hash, body);
-      this.memoSize += body.length;
-    }
-    return body;
+    const bytes = gunzipSync(gz);
+    if (sha256Hex(bytes) !== hash) throw new Error(`Raw object ${hash} doesn't match its hash`);
+    return bytes;
   }
 
   private async readCache(hash: string): Promise<Uint8Array | null> {
@@ -153,10 +164,12 @@ export class RawStore {
     return async (url, init) => {
       const res = await inner(url, init);
       if (init.method !== 'GET' || res.status >= 500 || res.status === 429) return res;
-      const body = await res.text();
+      const binary = isDocumentUrl(url) && res.status < 400 && res.arrayBuffer !== undefined;
+      const bytes = binary ? new Uint8Array(await res.arrayBuffer!()) : null;
+      const body = bytes ? '' : await res.text();
       if (isBlockedResponse(res.status, body))
         return { status: res.status, headers: res.headers, text: async () => body };
-      const hash = await this.putBody(body);
+      const hash = await this.putBody(bytes ?? body);
       sink.push({
         date,
         time: new Date().toISOString(),
@@ -167,9 +180,18 @@ export class RawStore {
         hash,
         legislature: legislatureOfUrl(url),
       });
-      return { status: res.status, headers: res.headers, text: async () => body };
+      return {
+        status: res.status,
+        headers: res.headers,
+        text: async () => body,
+        arrayBuffer: async () => toArrayBuffer(bytes ?? Buffer.from(body)),
+      };
     };
   }
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return new Uint8Array(bytes).buffer;
 }
 
 function header(init: FetchInit, name: string): string | null {
@@ -258,14 +280,15 @@ export class RawIndex {
   }
 
   /**
-   * A digest of one legislature's responses on one date (bill text aside,
-   * which is fetched once per version). Equal digests mean equal tables.
+   * A digest of one legislature's responses on one date (bill text and
+   * documents aside, which are fetched once each). Equal digests mean equal tables.
    */
   fingerprint(date: string, legislature: number): string {
     // The last answer to each request that day: a retried request counts once.
     const latest = new Map<string, LogEntry>();
     for (const e of this.entries) {
-      if (e.date === date && e.legislature === legislature && !isTextUrl(e.url)) latest.set(requestKey(e), e);
+      if (e.date === date && e.legislature === legislature && !isTextUrl(e.url) && !isDocumentUrl(e.url))
+        latest.set(requestKey(e), e);
     }
     const lines = [...latest].map(([key, e]) => `${key}\n${e.status}\n${e.hash}`);
     return sha256Hex(lines.sort().join('\n\n'));
@@ -278,7 +301,11 @@ export function replayFetch(raw: RawStore, view: Map<string, LogEntry>): FetchFn
     const query = header(init, 'X-Alaska-Legislature-Basis-Query');
     const entry = view.get(requestKey({ url, query, range: header(init, 'X-Alaska-Query-ResultRange') }));
     if (!entry || init.method !== 'GET') throw new NotInStoreError(url, query);
-    const body = await raw.getBody(entry.hash);
-    return { status: entry.status, headers: { get: () => null }, text: async () => body };
+    return {
+      status: entry.status,
+      headers: { get: () => null },
+      text: () => raw.getBody(entry.hash),
+      arrayBuffer: async () => toArrayBuffer(await raw.getBytes(entry.hash)),
+    };
   };
 }

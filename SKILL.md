@@ -1,11 +1,11 @@
 ---
 name: alaska-legislative-data
-description: Search and analyze the Alaska State Legislature database — bills, votes, roll-call choices, legislators, and full bill text across legislatures 12–34 (1981–2026).
+description: Search and analyze the Alaska State Legislature database — bills, votes, roll-call choices, legislators, bill text, floor amendments, sponsor statements, and the House and Senate Journals across legislatures 12–34 (1981–2026).
 ---
 
 # Alaska Legislative Data
 
-A DuckDB database of the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, and full bill text. Covers legislatures **12–34** (roughly 1981–2026; leg 34 = 2025–2026, the current one). Vote records are richest from the ~19th legislature onward.
+A DuckDB database of the Alaska State Legislature: bills, roll-call votes, individual legislator choices, members, people, full bill text, floor amendments, sponsor statements, and Journals. Covers legislatures **12–34** (roughly 1981–2026; leg 34 = 2025–2026, the current one). Vote records are richest from the ~19th legislature onward.
 
 ## Setup
 
@@ -25,7 +25,7 @@ SQL
 
 ## Schema
 
-Six data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
+Eight data tables, plus `fetches` and `build` (see below). Prefixed column names (e.g. every `bills` column starts with `Bill`). Row counts are approximate, as of the 2026-12-17 release; `SELECT SnapshotDate FROM build` says how current your copy is.
 
 Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as a two-digit ordinal (`34th`, `09th`, `21st`), then zero-padded numbers, so IDs sort correctly as text.
 
@@ -37,15 +37,24 @@ Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as
 | `BillVersionId`   | `ver_34th_HB0016_A`           | legislature, bill code, version letter                                            |
 | `VoteId`          | `vot_34th_H0396`              | legislature, chamber + roll-call number                                           |
 | `VoteAmendmentId` | `amd_34th_HB0016_H002_10`     | legislature, bill code, chamber + amendment number, optional sub-amendment number |
+| `AmendmentId`     | same as `VoteAmendmentId`     |                                                                                   |
+| `JournalId`       | `jrn_34th_H_2025-04-25`       | legislature, chamber, date                                                        |
 
 **bills** (~24.9k) — one row per bill per legislature.
-`BillId` (PK, e.g. `bil_34th_HB0225`) · `LegislatureNumber` (12–34) · `BillNumber` (`HB 225`) · `BillName` (usually NULL) · `BillShortTitle` (use this as the title) · `BillStatusDate` · `BillSubjects` (**VARCHAR[]** array of topic tags) · `BillVetoed` (bool, nullable).
+`BillId` (PK, e.g. `bil_34th_HB0225`) · `LegislatureNumber` (12–34) · `BillNumber` (`HB 225`) · `BillName` (usually NULL) · `BillShortTitle` (use this as the title) · `BillStatusDate` · `BillSubjects` (**VARCHAR[]** array of topic tags) · `BillVetoed` (bool, nullable) · `BillSponsorStatementText` (the sponsor's own case for the bill; 26th on, NULL for about half of bills) · `BillSponsorStatementUrl` (set without text when the statement is a scan or a Word file).
 
 **billVersions** (~13k, ~7k bills) — text of each bill version.
 `BillVersionId` · `BillId` (FK→bills) · `BillVersionLetter` (A, B…) · `BillVersionTitle` · `BillVersionName` · intro/passed dates · `BillVersionPdfUrl` · `BillVersionFullText` (can be large — don't `SELECT *` this across many rows).
 
 **votes** (~21.6k) — one row per roll call.
 `VoteId` (PK, e.g. `vot_34th_H0411`) · `BillId` (FK→bills, **nullable** — non-bill votes like judicial confirmations aren't tied to a bill) · `VoteNumber` · `VoteDate` · `VoteTitle` (contains `\n`) · `LegislatureNumber` · `VoteChamber` (`H`/`S`) · `VoteDescription` · `VoteAmendmentNumber` (2 for "Amendment No. 2" and for "Amendment No. 10 to Amendment No. 2") · `VoteSubAmendmentNumber` (10 in that second case; NULL for an amendment that isn't to another one) · `VoteAmendmentId` (e.g. `amd_34th_HB0016_H002_10`; NULL when the vote isn't on an amendment to a bill). All three are NULL for votes that aren't on an amendment.
+From the Journal: `VoteQuestion` ("Shall Amendment No. 1 be adopted?") · `VoteOutcome` ("And so, Amendment No. 1 was not adopted.") · `VoteJournalText` (everything printed about the item up to its result: for an amendment vote, its full text, who offered it and who objected) · `VoteJournalId` (FK→journals). All four are NULL when the vote wasn't found in the Journal, mostly joint-session confirmations.
+
+**amendments** — one row per floor amendment, including those adopted, withdrawn or tabled without a roll call.
+`AmendmentId` (PK; join to `votes.VoteAmendmentId`) · `BillId` (FK→bills) · `LegislatureNumber` · `AmendmentChamber` · `AmendmentNumber` · `AmendmentSubNumber` (1 for "Amendment No. 1 to Amendment No. 11") · `AmendmentDate` · `AmendmentOfferedBy` (as printed, "Representative Saddler") · `AmendmentOutcome` (`adopted`, `failed`, `withdrawn`, `tabled`, `out of order`; NULL when unclear) · `AmendmentText` · `JournalId`. Committee amendments aren't here.
+
+**journals** — one row per chamber and day, 19th legislature on: the official record of the floor.
+`JournalId` · `LegislatureNumber` · `JournalChamber` · `JournalDate` · `JournalStartPage` · `JournalEndPage` · `JournalPdfUrl` · `JournalText` (long; use `VoteJournalText` or search it with a snippet). It records motions, objections, votes, committee reports and messages, not what was said in debate.
 
 **choices** (~678k) — one row per legislator per roll call. This is the roll-call detail.
 `VoteId` (FK→votes) · `MemberId` (FK→members) · `Choice`; `(VoteId, MemberId)` is the key ∈ `Y` (yea), `N` (nay), `E` (excused), `A` (absent).
@@ -59,7 +68,7 @@ Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as
 ### History
 
 Every table also has a history version: `bills_history`, `votes_history`, `choices_history`,
-`billVersions_history`, `members_history`, `people_history`. Each has the same columns plus
+`billVersions_history`, `members_history`, `people_history`, `amendments_history`, `journals_history`. Each has the same columns plus
 `ValidFrom` and `ValidTo` (dates; a version is valid from `ValidFrom` up to but not including
 `ValidTo`; `ValidTo` is NULL for the current version). The plain tables are views of the current
 versions. History starts on the first nightly run with the raw store (late 2026), so earlier
@@ -100,6 +109,43 @@ people ─PersonId→ members ─MemberId→ choices ←VoteId─ votes ─BillI
 
 - `MemberCode` is a 3-letter code that is unique only _within_ one legislature. It is **not stable for a person across legislatures and not unique across them**, and it can even change mid-legislature when a member changes their name (e.g. Robyn Burke → Frier in the 34th: code went `BUR` → `FRB`). Never use `MemberCode` as a person key — use `PersonId`.
 - When a code changes, `MemberCode` holds the current one and `MemberFormerCodes` holds the earlier one(s), semicolon-separated. **You normally don't need to touch these** — the pipeline already resolves every vote (cast under whichever code was current at the time) to the single correct `MemberId`, so joining `choices → members → people` counts all of a member's votes correctly across a name change automatically.
+
+## What was this vote about?
+
+Start here whenever you explain a vote. One query gives the question, the result, the full text of an
+amendment, and the sponsor's reasons for the bill:
+
+```sql
+SELECT v.VoteTitle, v.VoteQuestion, v.VoteOutcome, v.VoteJournalText,
+       a.AmendmentOfferedBy, a.AmendmentText,
+       b.BillShortTitle, b.BillSponsorStatementText, j.JournalPdfUrl
+FROM votes v
+LEFT JOIN bills b USING (BillId)
+LEFT JOIN amendments a ON a.AmendmentId = v.VoteAmendmentId
+LEFT JOIN journals j ON j.JournalId = v.VoteJournalId
+WHERE v.VoteId = 'vot_34th_H0201';
+```
+
+- For final passage and concurrence, also read the bill version voted on ("The text that was actually voted on", below).
+- Amendments say where they change the bill ("Page 2, line 23: Delete ... Insert ..."). The page and line are of the version in line 1 of `VoteTitle`, so read them next to that version's PDF: `BillVersionFullText` has no line numbers.
+- In amendments, `chr(16) ... chr(17)` marks underlined words, which would be added to existing law; words in `[BRACKETED CAPITALS]` would be removed from it.
+- A sponsor statement is advocacy, and is often about an earlier version. Attribute it ("the sponsor says"), and don't use it as evidence of what the final version does.
+- Long budget amendments are printed elsewhere; then `AmendmentText` only says "was published in House Journal Supplement No. 5".
+
+**Every amendment offered to a bill, and what became of it:**
+
+```sql
+SELECT AmendmentChamber, AmendmentNumber, AmendmentSubNumber, AmendmentOfferedBy, AmendmentOutcome, AmendmentText
+FROM amendments WHERE BillId = 'bil_34th_HB0016' ORDER BY AmendmentDate, AmendmentId;
+```
+
+**Find amendments by what they say:**
+
+```sql
+SELECT a.AmendmentId, b.BillShortTitle, a.AmendmentOfferedBy, a.AmendmentOutcome, v.VoteId
+FROM amendments a JOIN bills b USING (BillId) LEFT JOIN votes v ON v.VoteAmendmentId = a.AmendmentId
+WHERE regexp_matches(a.AmendmentText, 'permanent\s+fund\s+dividend', 'i');  -- \s+ because text wraps across lines
+```
 
 ## Common queries
 
@@ -276,12 +322,13 @@ WHERE v.BillId = 'bil_34th_HB0194';
 
 - **`VoteTitle` lines:** line 1 is the bill version voted on (e.g. `SCS HB 194(FIN) am S`), line 2 the reading, line 3 the action (`Final Passage`, `Amendment No. 3`, `Concur`, `Veto Override`, `Effective Date`…).
 - **Bills change between versions.** Check what the version that was voted on said, not the bill's first version. HB 194 (34th) began as a Marathon royalty oil sale; the Senate version the House voted to concur on (version C) added an oil and gas income tax.
-- **Amendment text isn't in the data**, only its number, and `VoteDescription` is empty for nearly every vote. To say what an amendment did, look it up in the House or Senate Journal for the vote date on akleg.gov, and say so if you couldn't.
+- **Don't guess what an amendment did** from its number: read `VoteJournalText` or `amendments.AmendmentText`. If both are NULL, look in the Journal for the vote date on akleg.gov, and say so if you couldn't. (`VoteDescription` is hand-typed and empty for nearly every vote.)
 - **Final Passage is not the only vote that matters.** `Concur`, `Veto Override`, `Effective Date` and `Reconsideration` count too, and procedural moves like `Return to Rules Committee` can kill a bill. A bill can have a House vote and a Senate vote under one `BillId`; filter on `VoteChamber`.
 - **Ties fail.** The House needs 21 yeas and the Senate 11, whatever the tally looks like, so 20–20 and 19–19 fail, and absences make lopsided-looking counts. Say "passed" or "failed", not just the tally.
 - **Party ≠ caucus.** Since 2017 Alaska's majorities have been bipartisan coalitions. For "broke with their side", compare against the member's caucus (`MemberIsMajority`), not their party.
 - **Members who served part of a session** (appointed or resigned) have fewer votes. Report rates, not counts.
-- **Committee votes, sponsors and bill status history aren't here.** Use the BASIS bill page on akleg.gov.
+- **Why members voted as they did isn't recorded.** The Journal leaves out debate; only the sponsor's reasons are here.
+- **Committee votes, sponsors' names and bill status history aren't here.** Use the BASIS bill page on akleg.gov.
 
 ## Gotchas
 

@@ -47,21 +47,24 @@ export function date(d: string | null | undefined, style: 'long' | 'short' = 'lo
   });
 }
 
-/** "Third Reading Final Passage" from a multi-line roll-call title. */
-export function voteMotion(title: string | null | undefined): string {
-  if (!title) return 'Roll-call vote';
+function titleLines(title: string): string[] {
   const lines = title
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
+  // Joint sessions title each chamber's half of the vote with the chamber, above the bill.
+  return lines.length > 2 && /^(house|senate)$/i.test(lines[0]!) ? lines.slice(1) : lines;
+}
+
+/** "Third Reading Final Passage" from a multi-line roll-call title. */
+export function voteMotion(title: string | null | undefined): string {
+  if (!title) return 'Roll-call vote';
+  const lines = titleLines(title);
   return lines.length > 1 ? lines.slice(1).join(' · ') : lines[0]!;
 }
 export function voteVersion(title: string | null | undefined): string | null {
   if (!title) return null;
-  const lines = title
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = titleLines(title);
   return lines.length > 1 ? lines[0]! : null;
 }
 
@@ -115,4 +118,20 @@ export function freshnessText(r: { changed: string | null; trackedSince: string 
   if (r.changed) return `Changed ${date(r.changed)}`;
   if (r.trackedSince) return `Unchanged since ${date(r.trackedSince)}`;
   return null;
+}
+
+/** 'No. 11', or 'No. 1 to No. 11' for an amendment to an amendment. */
+export const amendmentName = (a: { number: number; sub: number | null }) =>
+  a.sub === null ? `No. ${a.number}` : `No. ${a.sub} to No. ${a.number}`;
+
+/** Splits Journal text at the codes around underlined words, which an amendment adds to existing law. */
+export function underlined(text: string): { text: string; added: boolean }[] {
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- the Journal's own codes
+      .split(/(\x10[^\x11]*\x11)/)
+      .filter(Boolean)
+      // oxlint-disable-next-line no-control-regex -- the same codes
+      .map((t) => ({ text: t.replace(/[\x10\x11]/g, ''), added: t.startsWith('\x10') }))
+  );
 }
