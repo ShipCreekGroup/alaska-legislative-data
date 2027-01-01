@@ -51,6 +51,10 @@ test('extract adds what the Journal and sponsor statements say', async () => {
       ALTER TABLE votes_history ADD VoteOutcome VARCHAR;
       ALTER TABLE votes_history ADD VoteJournalId VARCHAR;
       ALTER TABLE votes_history ADD VoteJournalText VARCHAR;
+      ALTER TABLE billVersions_history ADD BillVersionLineNumbers INTEGER[];
+      DROP VIEW billVersions; CREATE VIEW billVersions AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM billVersions_history WHERE ValidTo IS NULL;
+      UPDATE billVersions_history SET BillVersionFullText = 'BE IT RESOLVED:' || chr(10) || '   That it thanks the crew.', BillVersionLineNumbers = [1, 2]
+        WHERE BillId = 'bil_34th_HR0001';
       DROP VIEW bills; CREATE VIEW bills AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM bills_history WHERE ValidTo IS NULL;
       DROP VIEW votes; CREATE VIEW votes AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM votes_history WHERE ValidTo IS NULL;
       UPDATE bills_history SET BillSponsorStatementUrl = 'https://s', BillSponsorStatementText = 'Why' WHERE BillId = 'bil_34th_HR0001';
@@ -58,7 +62,7 @@ test('extract adds what the Journal and sponsor statements say', async () => {
       CREATE TABLE journals AS SELECT 'j1' AS JournalId, DATE '2025-01-21' AS JournalDate, 'https://j' AS JournalPdfUrl;
       CREATE TABLE amendments_history AS SELECT 'amd_34th_HR0001_H001' AS AmendmentId, 'bil_34th_HR0001' AS BillId, 'H' AS AmendmentChamber,
         1 AS AmendmentNumber, NULL::INTEGER AS AmendmentSubNumber, DATE '2025-01-21' AS AmendmentDate, 'Representative Lee' AS AmendmentOfferedBy,
-        'adopted' AS AmendmentOutcome, 'Page 1' AS AmendmentText, 'j1' AS JournalId, DATE '2026-11-21' AS ValidFrom, NULL::DATE AS ValidTo;
+        'adopted' AS AmendmentOutcome, 'Page 1, line 2:' || chr(10) || '  Delete "crew"' || chr(10) || '  Insert "captain"' AS AmendmentText, 'j1' AS JournalId, DATE '2026-11-21' AS ValidFrom, NULL::DATE AS ValidTo;
       CREATE VIEW amendments AS SELECT * EXCLUDE (ValidFrom, ValidTo) FROM amendments_history WHERE ValidTo IS NULL;
     `);
     conn.closeSync();
@@ -66,6 +70,20 @@ test('extract adds what the Journal and sponsor statements say', async () => {
     const files = await extract(path, join(dir, 'out'));
     const bill = JSON.parse(files.get('bills/bil_34th_HR0001.json')!);
     assert.deepEqual([bill.statementUrl, bill.statement], ['https://s', 'Why']);
+    const placed = bill.amendments[0].placed;
+    delete bill.amendments[0].placed;
+    assert.deepEqual(placed.excerpts, [
+      {
+        heading: null,
+        where: ['Page 1, line 2'],
+        blocks: [
+          {
+            segs: [{ t: 'That it thanks the ' }, { t: 'crew', k: 'del' }, { t: 'captain', k: 'ins' }, { t: '.' }],
+            indent: 1,
+          },
+        ],
+      },
+    ]);
     assert.deepEqual(bill.amendments, [
       {
         id: 'amd_34th_HR0001_H001',
@@ -75,7 +93,7 @@ test('extract adds what the Journal and sponsor statements say', async () => {
         date: '2025-01-21',
         offeredBy: 'Representative Lee',
         outcome: 'adopted',
-        text: 'Page 1',
+        text: 'Page 1, line 2:\n  Delete "crew"\n  Insert "captain"',
         journalUrl: 'https://j',
       },
     ]);

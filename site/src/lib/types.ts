@@ -1,3 +1,5 @@
+import type { Placement } from './placement.ts';
+
 export type Choice = 'Y' | 'N' | 'E' | 'A';
 export type Chamber = 'H' | 'S';
 
@@ -120,6 +122,8 @@ export interface Amendment {
   /** \x10 ... \x11 marks underlining: words it adds to existing law. */
   text: string | null;
   journalUrl: string | null;
+  /** Its changes in their place in the bill; absent when they couldn't be placed for certain. */
+  placed?: Placement;
 }
 
 /** A step in the bill's history, in the Legislature's own shorthand. */
@@ -194,7 +198,7 @@ export interface Vote extends Omit<VoteRow, 'changed'>, Freshness {
   /** The bill version voted on, or the one being amended. */
   version: { id: string; name: string; /** The official title, 'An Act ...' */ title: string } | null;
   /** The amendment voted on. */
-  amended: { offeredBy: string; text: string | null } | null;
+  amended: { offeredBy: string; text: string | null; placed?: Placement } | null;
   /** The other chamber's half of a joint session's vote. */
   joint: { id: string; chamber: Chamber; y: number; n: number } | null;
   /** From the Journal; null when the vote wasn't found there. */

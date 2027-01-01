@@ -20,6 +20,7 @@ import {
   voteVersion,
 } from '~/lib/format';
 import { paths } from '~/lib/paths';
+import type { Placement } from '~/lib/placement';
 import { billSummary, byParty, memberSummary, personSummary, versionSummary, voteSummary } from '~/lib/summaries';
 import type { Bill, BillVersion, Choice, Freshness, Legislature, Member, Person, Vote } from '~/lib/types';
 
@@ -58,6 +59,19 @@ const journalText = (s: string) =>
   );
 const JOURNAL_NOTE =
   'As printed in the Journal. `{+words+}` would be added to existing law, `[WORDS IN BRACKETED CAPITALS]` removed from it.';
+
+function budgetChanges(p: Placement | undefined): string[] {
+  if (!p?.budget.length) return [];
+  const rows = p.budget.flatMap((d) =>
+    d.rows.map((r) => [d.agency, r.within ?? r.name, r.name, r.before, r.after, r.after - r.before]),
+  );
+  return [
+    `Budget lines it changes, in dollars (read from ${p.version}):`,
+    '',
+    table(['Department', 'Appropriation', 'Budget line', 'In the bill', 'Amended', 'Change'], rows),
+    '',
+  ];
+}
 
 function bill(b: Bill): string {
   const path = paths.bill(b.id);
@@ -106,6 +120,7 @@ function bill(b: Bill): string {
           ...b.amendments.flatMap((a) => [
             `### ${chamberName(a.chamber)} amendment ${amendmentNo(a)}, ${a.date}, by ${a.offeredBy}: ${a.outcome ?? 'outcome not found'}`,
             '',
+            ...budgetChanges(a.placed),
             a.text ? journalText(a.text) : 'Text not found.',
             '',
           ]),

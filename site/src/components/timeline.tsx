@@ -130,7 +130,7 @@ function AmendmentEvent(props: { event: TimelineEvent }) {
             <Show when={props.event.title.includes('(as amended)')}>
               <p class="text-muted-foreground">Shown as first offered, before it was amended.</p>
             </Show>
-            <AmendmentDiff text={a().text!} />
+            <AmendmentDiff text={a().text!} placed={a().placed} />
           </Show>
           <div class="flex flex-wrap items-start gap-x-5 gap-y-2">
             <Show when={props.event.vote}>{(v) => <a href={paths.vote(v().id)}>Who voted how</a>}</Show>

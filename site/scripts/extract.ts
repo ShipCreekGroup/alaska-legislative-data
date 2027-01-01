@@ -11,6 +11,9 @@
 import { DuckDBInstance } from '@duckdb/node-api';
 import { mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readBill } from '../src/lib/billtext.ts';
+import { inNextVersion, placeAmendments, type Placement } from '../src/lib/placement.ts';
+import type { Bill, Vote } from '../src/lib/types.ts';
 
 const [dbPath, outDir] = process.argv.slice(2);
 if (!dbPath || !outDir) {
@@ -170,14 +173,15 @@ await conn.run(`
 `);
 
 let written = 0;
-async function writeDocs(kind: string, sql: string) {
+async function writeDocs(kind: string, sql: string, finish = (_id: string, json: string) => json) {
   const dir = join(outDir, kind);
   await mkdir(dir, { recursive: true });
   const result = await rows(sql);
   const queue = [...result];
   const workers = Array.from({ length: 32 }, async () => {
     for (let r = queue.pop(); r; r = queue.pop()) {
-      await writeFile(join(dir, encodeURIComponent(String(r[0])) + '.json'), String(r[1]));
+      const id = String(r[0]);
+      await writeFile(join(dir, encodeURIComponent(id) + '.json'), finish(id, String(r[1])));
       written++;
     }
   });
@@ -187,6 +191,89 @@ async function writeDocs(kind: string, sql: string) {
 
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
+
+// --- where each amendment changes the bill ----------------------------------
+const placed = new Map<string, Placement>();
+const hasPlaced = new Set<string>();
+if (await hasColumn('billVersions', 'BillVersionLineNumbers')) await placeAll();
+
+/** Bill texts are large, so only a few bills' are read at a time. */
+async function placeAll() {
+  const ids = (
+    await rows(`
+      SELECT BillId, max(bills.LegislatureNumber) FROM amendments JOIN bills USING (BillId)
+      WHERE AmendmentText IS NOT NULL GROUP BY 1 ORDER BY 2, 1`)
+  ).map((r) => ({ bill: String(r[0]), legislature: Number(r[1]) }));
+  const scores = new Map<number, { amendments: number; placed: number; found: number; of: number }>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100);
+    const where = `BillId IN (${some.map((x) => `'${x.bill}'`).join(', ')})`;
+    const group = async (sql: string) => {
+      const by = new Map<string, unknown[][]>();
+      for (const [bill, ...r] of await rows(sql)) by.set(String(bill), [...(by.get(String(bill)) ?? []), r]);
+      return (bill: string) => by.get(bill) ?? [];
+    };
+    const amendments = await group(`
+      SELECT BillId, AmendmentId, AmendmentChamber, AmendmentSubNumber, AmendmentNumber, AmendmentDate::VARCHAR, AmendmentText, AmendmentOutcome
+      FROM amendments WHERE ${where} ORDER BY AmendmentId`);
+    const votes = await group(`
+      SELECT BillId, VoteChamber, VoteDate::VARCHAR, VoteTitle, amendment, subAmendment FROM vsum WHERE ${where} ORDER BY VoteId`);
+    const versions = await group(`
+      SELECT BillId, BillVersionId, BillVersionName, BillVersionFullText, BillVersionLineNumbers FROM billVersions
+      WHERE ${where} AND BillVersionLineNumbers IS NOT NULL ORDER BY BillVersionIntroDate, BillVersionLetter, BillVersionId`);
+    for (const { bill, legislature } of some) {
+      const all = versions(bill).map((r) => ({
+        id: r[0] as string,
+        name: r[1] as string,
+        bill: readBill(r[2] as string, r[3] as number[]),
+      }));
+      const offered = amendments(bill).map((r) => ({
+        id: r[0] as string,
+        chamber: r[1] as string,
+        sub: r[2] as number | null,
+        number: Number(r[3]),
+        date: r[4] as string,
+        text: r[5] as string | null,
+        outcome: r[6] as string | null,
+      }));
+      const rolls = votes(bill).map((r) => ({
+        chamber: r[0] as string,
+        date: r[1] as string | null,
+        title: r[2] as string | null,
+        amendment: r[3] === null ? null : Number(r[3]),
+        subAmendment: r[4] === null ? null : Number(r[4]),
+      }));
+      const score = scores.get(legislature) ?? { amendments: 0, placed: 0, found: 0, of: 0 };
+      scores.set(legislature, score);
+      const found = placeAmendments(offered, all, rolls);
+      score.amendments += offered.length;
+      score.placed += found.size;
+      for (const a of offered) {
+        const p = found.get(a.id);
+        if (!p) continue;
+        placed.set(a.id, p);
+        hasPlaced.add(bill);
+        if (!a.outcome?.startsWith('adopted')) continue;
+        const at = all.findIndex((v) => v.name === p.version);
+        const next = all.slice(at + 1).find((v) => (a.chamber === 'S' ? / am S/ : / am(?! S)/).test(v.name));
+        if (!next) continue;
+        const s = inNextVersion(p, next.bill);
+        score.found += s.found;
+        score.of += s.of;
+      }
+    }
+  }
+  for (const [n, s] of scores) {
+    console.error(
+      `amendments, ${n}th: ${s.placed} of ${s.amendments} placed in their bill; ${s.found} of ${s.of} adopted changes are in its next version`,
+    );
+    // It was 88% when this was written.
+    if (s.of >= 20 && s.found < s.of * 0.7)
+      console.error(
+        `::warning::Amendments in the ${n}th may be shown in the wrong place: only ${s.found} of ${s.of} adopted changes are in the bill's next version. Did a Journal or bill format change?`,
+      );
+  }
+}
 
 // --- legislatures ---------------------------------------------------------
 await writeDocs(
@@ -250,6 +337,12 @@ await writeDocs(
   FROM bills b LEFT JOIN bsub bs USING (BillId) LEFT JOIN ver USING (BillId) LEFT JOIN vt USING (BillId)
     LEFT JOIN am USING (BillId) LEFT JOIN ac USING (BillId) LEFT JOIN sp USING (BillId) LEFT JOIN ch_bill ch USING (BillId)
 `,
+  (id, json) => {
+    if (!hasPlaced.has(id)) return json;
+    const doc = JSON.parse(json) as Bill;
+    for (const a of doc.amendments) if (placed.has(a.id)) a.placed = placed.get(a.id)!;
+    return JSON.stringify(doc);
+  },
 );
 
 // --- bill versions --------------------------------------------------------
@@ -303,6 +396,13 @@ await writeDocs(
   FROM vsum v JOIN votes x USING (VoteId) LEFT JOIN ver USING (VoteId) LEFT JOIN jt USING (VoteId)
     LEFT JOIN amendments am ON am.AmendmentId = v.amendmentId LEFT JOIN journals j ON j.JournalId = ${voteJournalId} LEFT JOIN c USING (VoteId) LEFT JOIN ch_vote ch USING (VoteId)
 `,
+  (_, json) => {
+    const id = /"amendmentId":"([^"]+)"/.exec(json)?.[1];
+    if (!id || !placed.has(id)) return json;
+    const doc = JSON.parse(json) as Vote;
+    if (doc.amended) doc.amended.placed = placed.get(id)!;
+    return JSON.stringify(doc);
+  },
 );
 
 // --- members (one legislator's term) ----------------------------------------

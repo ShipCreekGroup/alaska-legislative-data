@@ -98,6 +98,7 @@ export function cleanBillVersion(
     BillVersionWorkOrder: v.WorkOrder,
     BillVersionPdfUrl: v.Url,
     BillVersionFullText: fullText,
+    BillVersionLineNumbers: null,
   };
 }
 

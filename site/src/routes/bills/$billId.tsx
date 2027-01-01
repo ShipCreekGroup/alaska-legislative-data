@@ -86,7 +86,7 @@ function BillPage() {
         <Show when={status()}>
           {(s) => (
             <p class="flex flex-wrap items-center gap-2 text-sm">
-              <Badge variant={s().tone ? TONE[s().tone!] : 'secondary'} class="text-sm">
+              <Badge variant={s().tone ? TONE[s().tone!] : 'secondary'} class="text-sm whitespace-normal">
                 {s().text}
               </Badge>
               <Show when={s().date}>

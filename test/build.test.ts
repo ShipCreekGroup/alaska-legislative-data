@@ -369,10 +369,10 @@ describe('fetch and build', () => {
       ],
     );
     assert.deepEqual(
-      (await read('bill_versions')).map((v) => [v.BillVersionId, v.BillVersionFullText]),
+      (await read('bill_versions')).map((v) => [v.BillVersionId, v.BillVersionFullText, v.BillVersionLineNumbers]),
       [
-        ['ver_34th_HB0001_A', 'HOUSE BILL NO. 1 A'],
-        ['ver_34th_HB0001_B', 'HOUSE BILL NO. 1 B'],
+        ['ver_34th_HB0001_A', 'HOUSE BILL NO. 1 A', '[0]'],
+        ['ver_34th_HB0001_B', 'HOUSE BILL NO. 1 B', '[0]'],
       ],
     );
     assert.deepEqual(

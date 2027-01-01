@@ -56,11 +56,11 @@ SELECT * FROM read_csv('choices_history.csv', header = true, delim = ',', quote 
 });
 
 CREATE OR REPLACE TABLE billVersions_history AS
-SELECT * FROM read_csv('bill_versions_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
+SELECT * REPLACE (BillVersionLineNumbers::INTEGER[] AS BillVersionLineNumbers) FROM read_csv('bill_versions_history.csv', header = true, delim = ',', quote = '"', escape = '"', allow_quoted_nulls = false, max_line_size = 100000000, columns = {
   'BillVersionId': 'VARCHAR', 'BillId': 'VARCHAR', 'BillVersionLetter': 'VARCHAR', 'BillVersionTitle': 'VARCHAR',
   'BillVersionName': 'VARCHAR', 'BillVersionIntroDate': 'DATE', 'BillVersionPassedHouse': 'DATE',
   'BillVersionPassedSenate': 'DATE', 'BillVersionWorkOrder': 'VARCHAR', 'BillVersionPdfUrl': 'VARCHAR',
-  'BillVersionFullText': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
+  'BillVersionFullText': 'VARCHAR', 'BillVersionLineNumbers': 'VARCHAR', 'ValidFrom': 'DATE', 'ValidTo': 'DATE'
 });
 
 CREATE OR REPLACE TABLE amendments_history AS

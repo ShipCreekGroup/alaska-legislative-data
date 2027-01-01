@@ -9,6 +9,7 @@
 //   const bills = await tables.bills({ legislature: 34 });
 import { createWebsite, secureUrl, type Basis, type Logger, type Website } from '../client.ts';
 import type { Vote } from '../types.gen.ts';
+import { billLineNumbers, cleanBillText } from '../website.ts';
 import {
   cleanBill,
   cleanBillVersion,
@@ -268,11 +269,13 @@ export function createTables(basis: Basis, options: TablesOptions = {}): Tables 
                 : text;
             if (wanted) {
               try {
-                row.BillVersionFullText = await basis.billText.get({
+                const raw = await basis.billText.getRaw({
                   session: legislature,
                   bill: number,
                   version: v.VersionLetter,
                 });
+                row.BillVersionFullText = cleanBillText(raw);
+                row.BillVersionLineNumbers = billLineNumbers(raw);
               } catch (e) {
                 warn(`No text for ${row.BillVersionId}: ${String(e)}`);
               }

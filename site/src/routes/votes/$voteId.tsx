@@ -140,7 +140,13 @@ function VotePage() {
               has the changes.
             </p>
           </Show>
-          <AmendmentDiff text={v().amended!.text!} />
+          <AmendmentDiff text={v().amended!.text!} placed={v().amended!.placed} />
+          <details class="mt-3 text-sm">
+            <summary class="cursor-pointer text-muted-foreground">Original text</summary>
+            <div class="pt-2">
+              <JournalText text={v().amended!.text!} />
+            </div>
+          </details>
         </Section>
       </Show>
 

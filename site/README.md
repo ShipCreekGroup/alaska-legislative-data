@@ -24,7 +24,8 @@ Every page has a title, description, canonical URL, breadcrumbs and schema.org J
 
 What the pages say in plain English is worked out in `src/lib`, in modules without imports from the
 app so that Node can test them: `motion.ts` (names a vote), `votes.ts` (its result and what it
-takes to win), `amendment.ts` (an amendment's text as a diff), `timeline.ts` (a bill's actions,
+takes to win), `amendment.ts` (an amendment's text as a diff), `billtext.ts` and `placement.ts`
+(where each amendment changes the bill, worked out by `scripts/extract.ts`), `timeline.ts` (a bill's actions,
 amendments and votes in one list, and its status) and `statement.ts` (the sponsor's argument without the letterhead).
 
 ## Run locally

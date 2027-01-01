@@ -3,7 +3,7 @@
 // a comma, quote, or line break are quoted.
 import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
 
-export type Cell = string | number | boolean | null | undefined | string[];
+export type Cell = string | number | boolean | null | undefined | string[] | number[];
 export type Row = Record<string, string | null>;
 
 /** Read a CSV file with a header row. Unquoted empty fields are null; "" is ''. */

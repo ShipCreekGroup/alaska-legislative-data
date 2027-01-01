@@ -6,6 +6,7 @@ import {
   buildQuery,
   buildRange,
   buildRequest,
+  billLineNumbers,
   cleanBillText,
   currentLegislature,
   normalizeBillNumber,
@@ -231,6 +232,12 @@ describe('helpers', () => {
 
   it('splits bill text lines like Python splitlines()', () => {
     assert.equal(cleanBillText('00 a\n01 b\r02 c\x0c03 d'), 'a\nb\nc\nd');
+  });
+
+  it('gives the printed number of every line it keeps', () => {
+    const raw = '00 a\n\n01 b\n   \n31 c\n01 d';
+    assert.deepEqual(billLineNumbers(raw), [0, 1, 0, 31, 1]);
+    assert.equal(cleanBillText(raw).split('\n').length, 5);
   });
 });
 

@@ -63,6 +63,7 @@ export const COLUMNS = {
     'BillVersionWorkOrder',
     'BillVersionPdfUrl',
     'BillVersionFullText',
+    'BillVersionLineNumbers',
   ],
   amendments: [
     'AmendmentId',
@@ -201,6 +202,11 @@ export interface BillVersionRow {
   BillVersionWorkOrder: string;
   BillVersionPdfUrl: string | null;
   BillVersionFullText: string | null;
+  /**
+   * The line number printed beside each line of BillVersionFullText, starting again on each page.
+   * 0 for a heading without one. Budget tables are numbered without their two lines of column headings.
+   */
+  BillVersionLineNumbers: number[] | null;
 }
 
 export interface AmendmentRow {

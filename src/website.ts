@@ -123,13 +123,25 @@ export function textBillCode(bill: string): string {
 
 /** Remove the 3-character line-number prefix and blank lines from bill plain text. */
 export function cleanBillText(raw: string): string {
+  return printedLines(raw)
+    .map((line) => line.slice(3))
+    .join('\n');
+}
+
+/**
+ * The line number printed beside each line of `cleanBillText(raw)`. Numbers start again on each
+ * page; 0 is a heading without one. Amendments say where they go by page and line.
+ */
+export function billLineNumbers(raw: string): number[] {
+  return printedLines(raw).map((line) => Number(/^\d\d/.exec(line)?.[0] ?? 0));
+}
+
+function printedLines(raw: string): string[] {
   // Same line breaks as Python's str.splitlines(), which the original scraper used.
   return (
     raw
       // oxlint-disable-next-line no-control-regex -- matches the separators of str.splitlines()
       .split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/)
       .filter((line) => line !== '')
-      .map((line) => line.slice(3))
-      .join('\n')
   );
 }

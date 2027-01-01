@@ -46,7 +46,7 @@ Every ID is a 3-letter type prefix plus fields joined by `_`: the legislature as
 `BillId` (PK, e.g. `bil_34th_HB0225`) · `LegislatureNumber` (12–34) · `BillNumber` (`HB 225`) · `BillName` (usually NULL) · `BillShortTitle` (use this as the title) · `BillStatusDate` · `BillSubjects` (**VARCHAR[]** array of topic tags) · `BillVetoed` (bool, nullable) · `BillSponsorStatementText` (the sponsor's own case for the bill; 26th on, NULL for about half of bills) · `BillSponsorStatementUrl` (set without text when the statement is a scan or a Word file).
 
 **billVersions** (~13k, ~7k bills) — text of each bill version.
-`BillVersionId` · `BillId` (FK→bills) · `BillVersionLetter` (A, B…) · `BillVersionTitle` · `BillVersionName` · intro/passed dates · `BillVersionPdfUrl` · `BillVersionFullText` (can be large — don't `SELECT *` this across many rows).
+`BillVersionId` · `BillId` (FK→bills) · `BillVersionLetter` (A, B…) · `BillVersionTitle` · `BillVersionName` · intro/passed dates · `BillVersionPdfUrl` · `BillVersionFullText` (can be large — don't `SELECT *` this across many rows) · `BillVersionLineNumbers` (the number printed beside each of its lines, starting again on each page; 0 = a heading without one).
 
 **votes** (~21.6k) — one row per roll call.
 `VoteId` (PK, e.g. `vot_34th_H0411`) · `BillId` (FK→bills, **nullable** — non-bill votes like judicial confirmations aren't tied to a bill) · `VoteNumber` · `VoteDate` · `VoteTitle` (contains `\n`) · `LegislatureNumber` · `VoteChamber` (`H`/`S`) · `VoteDescription` · `VoteAmendmentNumber` (2 for "Amendment No. 2" and for "Amendment No. 10 to Amendment No. 2") · `VoteSubAmendmentNumber` (10 in that second case; NULL for an amendment that isn't to another one) · `VoteAmendmentId` (e.g. `amd_34th_HB0016_H002_10`; NULL when the vote isn't on an amendment to a bill). All three are NULL for votes that aren't on an amendment.
@@ -136,7 +136,21 @@ WHERE v.VoteId = 'vot_34th_H0201';
 ```
 
 - For final passage and concurrence, also read the bill version voted on ("The text that was actually voted on", below).
-- Amendments say where they change the bill ("Page 2, line 23: Delete ... Insert ..."). The page and line are of the version in line 1 of `VoteTitle`, so read them next to that version's PDF: `BillVersionFullText` has no line numbers.
+- Amendments say where they change the bill ("Page 2, line 23: Delete ... Insert ..."). The page and line are of the version in line 1 of `VoteTitle`, ignoring a trailing `am`. Look them up there, and check that the words the amendment deletes are on that line:
+
+  ```sql
+  WITH l AS (
+    SELECT generate_subscripts(BillVersionLineNumbers, 1) AS i, unnest(BillVersionLineNumbers) AS n,
+           unnest(string_split(BillVersionFullText, chr(10))) AS line
+    FROM billVersions WHERE BillVersionId = 'ver_34th_HB0016_A'),
+  p AS (SELECT *, lag(n, 1, 99) OVER (ORDER BY i) AS before FROM l)
+  SELECT page, n, line
+  FROM (SELECT *, count(*) FILTER (WHERE n < before OR (n = before AND n > 0)) OVER (ORDER BY i) AS page FROM p)
+  WHERE page = 2 AND n BETWEEN 20 AND 26 ORDER BY i;
+  ```
+
+  Budget tables that continue from the page before are usually numbered without their two lines of column headings, so add 2 to `n` there.
+
 - In amendments, `chr(16) ... chr(17)` marks underlined words, which would be added to existing law; words in `[BRACKETED CAPITALS]` would be removed from it.
 - A sponsor statement is advocacy, and is often about an earlier version. Attribute it ("the sponsor says"), and don't use it as evidence of what the final version does.
 - Long budget amendments are printed elsewhere; then `AmendmentText` only says "was published in House Journal Supplement No. 5".
